@@ -849,9 +849,7 @@ function renderMoje(){
   h+=`<div class="sumgrid"><div><span>Stanje na računu (izračunano)</span><b>${eur(bal)}</b></div><div><span>Dobiček skupaj</span><b class="${prof>=0?"pos":"neg"}">${sgnEur(prof)}</b></div><div><span>ROI</span><b class="${prof>=0?"pos":"neg"}">${stk?(prof>=0?"+":"")+(100*prof/stk).toFixed(1)+" %":"–"}</b></div><div><span>Zadetost</span><b>${won+lost?Math.round(100*won/(won+lost))+" %":"–"}</b><small class="note">${won} zadetih · ${lost} nezadetih</small></div><div><span>Pologi / dvigi</span><b>${eur(dep)} / ${eur(wd)}</b></div><div><span>Odprte stave</span><b>${open.length} · ${eur(openStk)}</b>${open.length?`<small class="note">možno izplačilo ${eur(openPay)}</small>`:""}</div></div>`;
   // daily P/L
   const byDay={};done.forEach(b=>{const d=b.placed||b.settled;(byDay[d]=byDay[d]||{p:0,n:0,w:0});byDay[d].p+=betRet(b)-b.stake;byDay[d].n++;if(b.status==="dobljena")byDay[d].w++});
-  const days=Object.keys(byDay).sort();
   h+=plCal(byDay);
-  h+=days.length?myChart(days.map(d=>({d,...byDay[d]}))):'<div class="note">Graf se pokaže, ko vneseš prvo končano stavo.</div>';
   // breakdowns
   if(done.length){
     const grp=(f)=>{const g={};done.forEach(b=>{const k=f(b)||"–";(g[k]=g[k]||{n:0,w:0,s:0,p:0});g[k].n++;g[k].s+= +b.stake;g[k].p+=betRet(b)-b.stake;if(b.status==="dobljena")g[k].w++});return Object.entries(g).sort((a,b)=>b[1].n-a[1].n)};
@@ -904,16 +902,6 @@ function plCal(byDay){
   const mv=n=>{const t=new Date(Date.UTC(y,mo-1+n,1));return t.toISOString().slice(0,7)};
   return `<section class="pcal"><div class="pcalh"><button type="button" class="lnk" data-calm="${mv(-1)}" aria-label="Prejšnji mesec">‹</button><b>${MN[mo-1]} ${y}</b><span class="${tot>=0?"pos":"neg"}">${sgnEur(tot)}</span><button type="button" class="lnk" data-calm="${mv(1)}" aria-label="Naslednji mesec">›</button></div>
     <div class="pcalg">${["po","to","sr","če","pe","so","ne"].map(x=>`<div class="pcw">${x}</div>`).join("")}${cells}</div></section>`;
-}
-function myChart(ds){
-  let c=0;const cum=ds.map(d=>c+=d.p);
-  const W=640,H=200,P=46,n=ds.length,mx=Math.max(1,...ds.map(d=>Math.abs(d.p)),...cum.map(Math.abs));
-  const bw=Math.max(4,Math.min(28,(W-2*P)/n*0.6)),X=i=>P+(W-2*P)*(n===1?0.5:i/(n-1)),Y=v=>H/2-(H/2-24)*v/mx;
-  const bars=ds.map((d,i)=>`<rect x="${(X(i)-bw/2).toFixed(1)}" y="${Math.min(Y(d.p),Y(0)).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1,Math.abs(Y(d.p)-Y(0))).toFixed(1)}" rx="2" class="${d.p>=0?"bp":"bn"}"><title>${esc(d.d)}: ${sgnEur(d.p)} (${d.w}/${d.n})</title></rect>`).join("");
-  const line=cum.map((v,i)=>(i?"L":"M")+X(i).toFixed(1)+","+Y(v).toFixed(1)).join("");
-  const last=cum[cum.length-1];
-  const dl=d=>fmtDay.format(new Date(d+"T12:00:00"));
-  return `<h4 class="ch">Dnevni plus/minus in skupni dobiček</h4><div class="tbl"><svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Dnevni dobiček in skupni dobiček"><line x1="${P}" x2="${W-P}" y1="${Y(0)}" y2="${Y(0)}" class="ax"/>${bars}<path d="${line}" class="ln cumline"/><circle cx="${X(n-1)}" cy="${Y(last)}" r="4.5" class="dot cumdot"/><text x="${P-8}" y="${Y(mx)+4}" text-anchor="end" class="lb">${Math.round(mx)} €</text><text x="${P-8}" y="${Y(0)+4}" text-anchor="end" class="lb">0</text><text x="${P-8}" y="${Y(-mx)+4}" text-anchor="end" class="lb">−${Math.round(mx)} €</text><text x="${X(n-1)}" y="${Y(last)-10}" text-anchor="end" class="lb">${sgnEur(last)}</text><text x="${X(0)}" y="${H-4}" text-anchor="${n===1?"middle":"start"}" class="lb">${esc(dl(ds[0].d))}</text>${n>1?`<text x="${X(n-1)}" y="${H-4}" text-anchor="end" class="lb">${esc(dl(ds[n-1].d))}</text>`:""}</svg></div><div class="legend"><span><i class="lg-bar"></i>dnevni plus/minus</span><span><i class="lg-line"></i>skupni dobiček</span></div><div class="cal">${ds.slice().reverse().map(d=>`<div class="cd ${d.p>0.005?"up":d.p<-0.005?"dn":"ev"}"><span>${esc(dl(d.d))}</span><b>${(d.p>=0?"+":"")+d.p.toFixed(0)} €</b><small>${d.w}/${d.n}</small></div>`).join("")}</div>`;
 }
 function pickChart(ds){
   if(!ds.length)return '<div class="note">Graf dobička se pokaže, ko bodo znani rezultati prvega dne.</div>';
