@@ -27,6 +27,14 @@ window.EDGE_PWA=true;window.EDGE_UNLOCKED=false;window.EDGE_CANWRITE=false;
   let TOKEN=null;try{TOKEN=localStorage.getItem(TK)}catch(_){}
   let VAULT=null,VSHA=null,PRIV=null;const C=crypto.subtle;
   const gh=(path,opt)=>fetch("https://api.github.com/repos/"+REPO+"/contents/"+path+((opt&&opt.method)?"":"?ref=main&t="+Date.now()),Object.assign({cache:"no-store"},opt||{},{headers:{"Authorization":"Bearer "+TOKEN,"Accept":"application/vnd.github+json"}}));
+  // write check without changing anything: a PUT with a wrong sha is refused with 409/422 when the key may write, 401/403/404 when it may not
+  async function probeWrite(){
+    await loadVault(true);
+    const r=await gh(VPATH,{method:"PUT",body:JSON.stringify({message:"preverjanje ključa",branch:"main",sha:"0".repeat(40),content:btoa(unescape(encodeURIComponent(JSON.stringify(VAULT||{}))))})});
+    return r.status===401?"bad":(r.status===403||r.status===404)?"ro":"ok";
+  }
+  const TOKMSG={bad:"GitHub ključ ne velja ali je potekel. Ustvari novega in ga prilepi spodaj.",ro:"GitHub ključ lahko samo bere, pisati ne sme. Na github.com/settings/personal-access-tokens odpri ključ in mu za repozitorij Edgelab nastavi Contents: Read and write. Nato ga prilepi spodaj."};
+  window.EDGE_TOKMSG="";
   async function loadVault(force){
     if(VAULT&&!force)return VAULT;
     if(TOKEN){try{const r=await gh(VPATH);if(r.ok){const j=await r.json();VSHA=j.sha;VAULT=JSON.parse(new TextDecoder().decode(ub(j.content.replace(/\s/g,""))));return VAULT}}catch(_){}}
@@ -55,6 +63,8 @@ window.EDGE_PWA=true;window.EDGE_UNLOCKED=false;window.EDGE_CANWRITE=false;
   async function open(pk8){
     PRIV=await C.importKey("pkcs8",pk8,{name:"ECDH",namedCurve:"P-256"},false,["deriveBits"]);
     await loadVault();await replay();window.EDGE_UNLOCKED=true;window.EDGE_CANWRITE=!!(TOKEN&&VAULT&&VAULT.v===2&&VAULT.pub);rerender();
+    if(window.EDGE_CANWRITE){let w="ok";try{w=await probeWrite()}catch(_){}
+      if(w!=="ok"){TOKEN=null;try{localStorage.removeItem(TK)}catch(_){}window.EDGE_CANWRITE=false;window.EDGE_TOKMSG=TOKMSG[w];rerender()}}
   }
   async function unlockPw(pw){
     const V=await loadVault();
@@ -71,7 +81,8 @@ window.EDGE_PWA=true;window.EDGE_UNLOCKED=false;window.EDGE_CANWRITE=false;
       const body=JSON.stringify({message:"Uspešnost: vnos s telefona",branch:"main",sha:VSHA,content:btoa(unescape(encodeURIComponent(JSON.stringify(nv))))});
       const r=await gh(VPATH,{method:"PUT",body});
       if(r.ok){const j=await r.json();VSHA=j.content.sha;VAULT=nv;await replay();return}
-      if(r.status===401||r.status===403)throw {message:"GitHub ključ ne velja ali nima dovoljenja za pisanje"};
+      if(r.status===401)throw {message:"GitHub ključ ne velja ali je potekel"};
+      if(r.status===403||r.status===404)throw {message:"GitHub ključ nima dovoljenja za pisanje. Na github.com/settings/personal-access-tokens odpri ključ in mu za repozitorij Edgelab nastavi Contents: Read and write"};
       if(r.status!==409&&r.status!==422)throw {message:"GitHub napaka "+r.status};
     }
     throw {message:"shranjevanje ni uspelo, poskusi znova"};
@@ -94,7 +105,7 @@ window.EDGE_PWA=true;window.EDGE_UNLOCKED=false;window.EDGE_CANWRITE=false;
    <label class="chk"><input id="ulRem" type="checkbox" checked> Zapomni si na tem telefonu</label>
    <div class="frow"><button type="submit" class="btn">Odkleni</button><span class="fmsg" id="ulMsg" role="status"></span></div></form>`;
   window.EDGE_TOKENVIEW=()=>`<details class="addf" open><summary>Vnos stav na telefonu: poveži GitHub ključ</summary><form id="fTok" class="frm" style="margin-top:8px;max-width:520px">
-   <p class="note" style="margin:0">Za shranjevanje vnosov potrebuje aplikacija ključ (token), ki sme pisati samo v repozitorij Edgelab. Ostane samo na tem telefonu.</p>
+   ${window.EDGE_TOKMSG?`<p class="note" style="margin:0;color:#ff8a8a">${window.EDGE_TOKMSG}</p>`:""}<p class="note" style="margin:0">Za shranjevanje vnosov potrebuje aplikacija ključ (token), ki sme pisati samo v repozitorij Edgelab. Ostane samo na tem telefonu.</p>
    <label>GitHub ključ<input id="ghTok" type="password" autocomplete="off" required placeholder="github_pat_…"></label>
    <div class="frow"><button type="submit" class="btn">Shrani ključ</button><span class="fmsg" id="tkMsg" role="status"></span></div></form></details>`;
   document.addEventListener("submit",async e=>{
@@ -106,9 +117,11 @@ window.EDGE_PWA=true;window.EDGE_UNLOCKED=false;window.EDGE_CANWRITE=false;
       }catch(err){m.textContent="Napačno geslo."}}
     if(e.target.id==="fTok"){e.preventDefault();const m=document.getElementById("tkMsg");m.textContent="Preverjam…";
       TOKEN=document.getElementById("ghTok").value.trim();
-      try{const r=await gh(VPATH);if(!r.ok)throw 0;try{localStorage.setItem(TK,TOKEN)}catch(_){}
-        await loadVault(true);await replay();window.EDGE_CANWRITE=!!(VAULT&&VAULT.v===2&&VAULT.pub);m.textContent="Ključ deluje.";rerender();
-      }catch(_){TOKEN=null;m.textContent="Ključ ne deluje. Preveri, da ima dostop do repozitorija Edgelab (Contents: Read and write)."}}
+      try{const r=await gh(VPATH);if(r.status===401)throw "bad";if(!r.ok)throw "ro";
+        m.textContent="Preverjam dovoljenje za pisanje…";const w=await probeWrite();if(w!=="ok")throw w;
+        try{localStorage.setItem(TK,TOKEN)}catch(_){}window.EDGE_TOKMSG="";
+        await loadVault(true);await replay();window.EDGE_CANWRITE=!!(VAULT&&VAULT.v===2&&VAULT.pub);m.textContent="Ključ deluje in sme pisati.";rerender();
+      }catch(w){TOKEN=null;m.textContent=TOKMSG[w]||"Ključa ni bilo mogoče preveriti. Preveri povezavo in poskusi znova."}}
   });
   window.EDGE_FORGETTOKEN=()=>{try{localStorage.removeItem(TK)}catch(_){}location.reload()};
   window.EDGE_LOCK=()=>{try{localStorage.removeItem(KEY)}catch(_){}location.reload()};
