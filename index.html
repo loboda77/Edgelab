@@ -319,6 +319,16 @@ details.addf>.forms{margin-top:8px}
 .ico.i-dobljena{color:#3ddc84}.ico.i-izgubljena{color:#ff5a5f}.ico.i-vrnjena{color:#ffc93c}
 .ico.on{background:rgba(255,255,255,.08)}.ico.dim{opacity:.25}
 .ico.i-co{color:#5ab4ff}
+.pcal{box-sizing:border-box;width:100%;max-width:420px;margin:10px 0 14px;background:var(--panel);border-radius:14px;padding:12px}
+.pcalh{display:flex;align-items:center;gap:8px;margin-bottom:8px}.pcalh b{flex:1;font-size:17px;text-transform:capitalize;color:#ff5a5f}.pcalh .lnk{font-size:22px;padding:0 10px;line-height:1}
+.pcalg{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.pcw{text-align:center;font-size:11px;color:var(--muted);text-transform:uppercase}
+.pcd{aspect-ratio:1;min-width:0;background:none;padding:0;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05;font-variant-numeric:tabular-nums}
+.pcd .dn1{font-weight:600;font-size:14px}.pcd .pl{font-size:10px;font-weight:700}
+.pcd.up{background:rgba(61,220,132,.22)}.pcd.up .pl{color:#3ddc84}
+.pcd.dn{background:rgba(255,90,95,.22)}.pcd.dn .pl{color:#ff7a7e}
+.pcd.pev{background:rgba(255,255,255,.08)}
+.pcd.td{box-shadow:inset 0 0 0 2px #ff5a5f}
 .ico.i-del{color:var(--muted);margin-left:6px}
 .coF{flex-basis:100%;display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;justify-content:flex-end;padding:6px 0}.coF label{display:flex;flex-direction:column;font-size:12px;color:var(--muted)}.coF input{width:110px}.ico.i-del.sure{color:#ff5a5f;width:auto;padding:0 6px;font-size:12px}
 svg.chart .bp{fill:var(--pos);opacity:.75} svg.chart .bn{fill:var(--neg);opacity:.75}
@@ -840,6 +850,7 @@ function renderMoje(){
   // daily P/L
   const byDay={};done.forEach(b=>{const d=b.placed||b.settled;(byDay[d]=byDay[d]||{p:0,n:0,w:0});byDay[d].p+=betRet(b)-b.stake;byDay[d].n++;if(b.status==="dobljena")byDay[d].w++});
   const days=Object.keys(byDay).sort();
+  h+=plCal(byDay);
   h+=days.length?myChart(days.map(d=>({d,...byDay[d]}))):'<div class="note">Graf se pokaže, ko vneseš prvo končano stavo.</div>';
   // breakdowns
   if(done.length){
@@ -878,6 +889,21 @@ function renderMoje(){
   }
   if(!window.EDGE_PWA)h+=`<details class="addf"><summary>Geslo za aplikacijo na telefonu</summary><form id="fPass" class="frm" style="margin-top:8px"><p class="note" style="margin:0">${VAULT?`Geslo je nastavljeno (${esc(fmtFull.format(new Date(VAULT.created)))}). Nova nastavitev zamenja staro geslo.`:"Geslo še ni nastavljeno."} V aplikaciji na telefonu (GitHub) so tvoje stave šifrirane in se odklenejo s tem geslom. Geslo ostane samo na tej napravi; če ga pozabiš, nastavi novo.</p><div class="fg"><label>Geslo (vsaj 10 znakov)<input id="pw1" type="password" minlength="10" autocomplete="new-password" required></label><label>Ponovi geslo<input id="pw2" type="password" minlength="10" autocomplete="new-password" required></label></div><div class="frow"><button type="submit" class="btn">Nastavi geslo</button><span class="fmsg" id="pMsg" role="status"></span></div></form></details>`;
   return h;
+}
+// month calendar of daily P/L (Monday first); CALM = shown month "YYYY-MM"
+let CALM=null;
+function plCal(byDay){
+  const today=todayISO();if(!CALM)CALM=today.slice(0,7);
+  const [y,mo]=CALM.split("-").map(Number),first=new Date(Date.UTC(y,mo-1,1)),nd=new Date(Date.UTC(y,mo,0)).getUTCDate(),off=(first.getUTCDay()+6)%7;
+  const MN=["januar","februar","marec","april","maj","junij","julij","avgust","september","oktober","november","december"];
+  const sh=(v)=>{const a=Math.abs(v);return (v>0?"+":v<0?"−":"")+(a>=100||Number.isInteger(+a.toFixed(1))?Math.round(a):a.toFixed(1).replace(".",","))};
+  let tot=0,cells="";for(let i=0;i<off;i++)cells+=`<div class="pcd e"></div>`;
+  for(let d=1;d<=nd;d++){const k=`${CALM}-${String(d).padStart(2,"0")}`,x=byDay[k];if(x)tot+=x.p;
+    const cl=x?(x.p>0.004?" up":x.p<-0.004?" dn":" pev"):"";
+    cells+=`<div class="pcd${cl}${k===today?" td":""}"${x?` title="${esc(k)}: ${sgnEur(x.p)} · ${x.n} stav"`:""}><span class="dn1">${d}</span>${x?`<span class="pl">${sh(x.p)}</span>`:""}</div>`}
+  const mv=n=>{const t=new Date(Date.UTC(y,mo-1+n,1));return t.toISOString().slice(0,7)};
+  return `<section class="pcal"><div class="pcalh"><button type="button" class="lnk" data-calm="${mv(-1)}" aria-label="Prejšnji mesec">‹</button><b>${MN[mo-1]} ${y}</b><span class="${tot>=0?"pos":"neg"}">${sgnEur(tot)}</span><button type="button" class="lnk" data-calm="${mv(1)}" aria-label="Naslednji mesec">›</button></div>
+    <div class="pcalg">${["po","to","sr","če","pe","so","ne"].map(x=>`<div class="pcw">${x}</div>`).join("")}${cells}</div></section>`;
 }
 function myChart(ds){
   let c=0;const cum=ds.map(d=>c+=d.p);
@@ -1034,6 +1060,7 @@ $("#out").addEventListener("change",e=>{if(e.target.id!=="bKind")return;const c=
   $("#bMatchL").hidden=c;$("#bMktL").hidden=c;$("#bLiveL").hidden=c;$("#bDescL").textContent=c?"Opis listka (neobvezno)":"Stava";$("#bDesc").placeholder=c?"npr. Sobotna trojna":"npr. Over 2.5 ali Arsenal zmaga (tekmo izberi zgoraj)"});
 $("#out").addEventListener("change",e=>{const t=e.target;if(t.id==="bSport")fillMatch($("#bMatch"),t.value);else if(t.classList.contains("lSport"))fillMatch(t.closest(".leg").querySelector(".lMatch"),t.value)});
 $("#out").addEventListener("click",e=>{const t=e.target.closest("button");if(!t)return;
+  if(t.dataset.calm){CALM=t.dataset.calm;render();return}
   if(t.dataset.co){const f=t.closest(".mbr").querySelector(".coF");f.hidden=!f.hidden;if(!f.hidden)f.querySelector("input").focus();return}
   if(t.dataset.cocancel){t.closest(".coF").hidden=true;return}
   if(t.id==="bAddLeg"){$("#bLegList").insertAdjacentHTML("beforeend",legRow());return}
