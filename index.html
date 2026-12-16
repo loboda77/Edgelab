@@ -64,7 +64,13 @@ window.EDGE_PWA=true;window.EDGE_UNLOCKED=false;window.EDGE_CANWRITE=false;
     PRIV=await C.importKey("pkcs8",pk8,{name:"ECDH",namedCurve:"P-256"},false,["deriveBits"]);
     await loadVault();await replay();window.EDGE_UNLOCKED=true;window.EDGE_CANWRITE=!!(TOKEN&&VAULT&&VAULT.v===2&&VAULT.pub);rerender();
     if(window.EDGE_CANWRITE){let w="ok";try{w=await probeWrite()}catch(_){}
-      if(w!=="ok"){TOKEN=null;try{localStorage.removeItem(TK)}catch(_){}window.EDGE_CANWRITE=false;window.EDGE_TOKMSG=TOKMSG[w];rerender()}}
+      if(w!=="ok"){TOKEN=null;try{localStorage.removeItem(TK)}catch(_){}window.EDGE_CANWRITE=false;window.EDGE_TOKMSG=TOKMSG[w];rerender()}else await moveTo1612()}
+  }
+  // one-off: every bet entered before 17. 12. 00:25 belongs to Wednesday 16. 12. (idempotent, one commit)
+  async function moveTo1612(){
+    const D="2026-12-16",CUT=Date.UTC(2026,11,16,23,25);
+    const ops=Object.values(ST.mybets).filter(b=>(b.created||0)<CUT&&(b.placed!==D||(b.settled&&b.settled!==D))).map(b=>{const d=Object.assign({},b,{placed:D});delete d._id;if(d.settled)d.settled=D;return {op:"set",c:"mybets",id:b._id,d}});
+    if(ops.length){try{await save(ops)}catch(_){}}
   }
   async function unlockPw(pw){
     const V=await loadVault();
@@ -120,7 +126,7 @@ window.EDGE_PWA=true;window.EDGE_UNLOCKED=false;window.EDGE_CANWRITE=false;
       try{const r=await gh(VPATH);if(r.status===401)throw "bad";if(!r.ok)throw "ro";
         m.textContent="Preverjam dovoljenje za pisanje…";const w=await probeWrite();if(w!=="ok")throw w;
         try{localStorage.setItem(TK,TOKEN)}catch(_){}window.EDGE_TOKMSG="";
-        await loadVault(true);await replay();window.EDGE_CANWRITE=!!(VAULT&&VAULT.v===2&&VAULT.pub);m.textContent="Ključ deluje in sme pisati.";rerender();
+        await loadVault(true);await replay();window.EDGE_CANWRITE=!!(VAULT&&VAULT.v===2&&VAULT.pub);m.textContent="Ključ deluje in sme pisati.";rerender();if(window.EDGE_CANWRITE&&PRIV)await moveTo1612();
       }catch(w){TOKEN=null;m.textContent=TOKMSG[w]||"Ključa ni bilo mogoče preveriti. Preveri povezavo in poskusi znova."}}
   });
   window.EDGE_FORGETTOKEN=()=>{try{localStorage.removeItem(TK)}catch(_){}location.reload()};
@@ -829,10 +835,10 @@ function renderMoje(){
   const openStk=open.reduce((a,b)=>a+ +b.stake,0);
   const bal=dep-wd+prof-openStk;
   const won=done.filter(b=>b.status==="dobljena").length,lost=done.filter(b=>b.status==="izgubljena").length,openPay=open.reduce((a,b)=>a+betPay(b),0);
-  let h=`<section class="hero-stavi"><h2>Uspešnost</h2><p>Tvoje stave na bet365, pologi in dvigi. Dobiček dneva se šteje na dan, ko je stava končana.</p></section>`;
+  let h=`<section class="hero-stavi"><h2>Uspešnost</h2><p>Tvoje stave na bet365, pologi in dvigi. Dobiček se šteje na dan stave (datum, ki ga vpišeš), tudi če jo označiš šele naslednji dan.</p></section>`;
   h+=`<div class="sumgrid"><div><span>Stanje na računu (izračunano)</span><b>${eur(bal)}</b></div><div><span>Dobiček skupaj</span><b class="${prof>=0?"pos":"neg"}">${sgnEur(prof)}</b></div><div><span>ROI</span><b class="${prof>=0?"pos":"neg"}">${stk?(prof>=0?"+":"")+(100*prof/stk).toFixed(1)+" %":"–"}</b></div><div><span>Zadetost</span><b>${won+lost?Math.round(100*won/(won+lost))+" %":"–"}</b><small class="note">${won} zadetih · ${lost} nezadetih</small></div><div><span>Pologi / dvigi</span><b>${eur(dep)} / ${eur(wd)}</b></div><div><span>Odprte stave</span><b>${open.length} · ${eur(openStk)}</b>${open.length?`<small class="note">možno izplačilo ${eur(openPay)}</small>`:""}</div></div>`;
   // daily P/L
-  const byDay={};done.forEach(b=>{const d=b.settled||b.placed;(byDay[d]=byDay[d]||{p:0,n:0,w:0});byDay[d].p+=betRet(b)-b.stake;byDay[d].n++;if(b.status==="dobljena")byDay[d].w++});
+  const byDay={};done.forEach(b=>{const d=b.placed||b.settled;(byDay[d]=byDay[d]||{p:0,n:0,w:0});byDay[d].p+=betRet(b)-b.stake;byDay[d].n++;if(b.status==="dobljena")byDay[d].w++});
   const days=Object.keys(byDay).sort();
   h+=days.length?myChart(days.map(d=>({d,...byDay[d]}))):'<div class="note">Graf se pokaže, ko vneseš prvo končano stavo.</div>';
   // breakdowns
