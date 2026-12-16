@@ -326,6 +326,10 @@ nav.tabs a.prim{color:var(--ink)}
 .pkr small{font-size:11.5px;color:var(--muted)}
 @media (max-width:560px){.pk{grid-template-columns:auto minmax(0,1fr)}.pkr{grid-column:1/-1;justify-items:start;text-align:left;grid-auto-flow:column;align-items:baseline;gap:10px}.pk>details{grid-column:1/-1}.hero-stavi h2{font-size:28px}}
 .card.mcard{padding:0;gap:0}
+.mxr{display:flex;align-items:center;gap:6px}
+button.fav{font:inherit;font-size:20px;line-height:1;background:none;border:0;color:var(--muted);cursor:pointer;padding:4px 6px;border-radius:8px}
+button.fav:hover{background:var(--line)} button.fav.on{color:#f1c84c}
+.favchip[aria-pressed="true"]{background:#f1c84c;border-color:#f1c84c;color:#1a1405}
 .teams .f{display:inline-flex;gap:2px}
 .fm{font-weight:600;min-width:1.05em;text-align:center;border-radius:3px;padding:0 1px;color:var(--muted)}
 .fm.fz{color:#4fd08c;background:#11301f}
@@ -430,7 +434,11 @@ const fmtKey=new Intl.DateTimeFormat("en-CA",{timeZone:TZ,year:"numeric",month:"
 const fmtTime=new Intl.DateTimeFormat("sl-SI",{timeZone:TZ,hour:"2-digit",minute:"2-digit"});
 const fmtFull=new Intl.DateTimeFormat("sl-SI",{timeZone:TZ,day:"numeric",month:"numeric",hour:"2-digit",minute:"2-digit"});
 let M=[], meta=null;
-const st={view:"stavi",day:null,sport:"Vse",league:"Vse",limit:60};
+const st={view:"stavi",day:null,sport:"Vse",league:"Vse",limit:60,favOnly:false};
+// favourite matches: per device (browser storage), id -> match time; finished matches are dropped automatically
+let FAV={};try{FAV=JSON.parse(localStorage.getItem("edgelab_fav")||"{}")||{}}catch(_){FAV={}}
+const saveFav=()=>{const lim=Date.now()/1000-2*86400;for(const k in FAV)if(FAV[k]<lim)delete FAV[k];try{localStorage.setItem("edgelab_fav",JSON.stringify(FAV))}catch(_){}};
+const isFav=m=>!!FAV[m.id];
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const dayKey=ts=>fmtKey.format(new Date(ts*1000));
@@ -625,11 +633,14 @@ function report(m){
 }
 function details(m,open){return `<details data-rep="${esc(m.id)}" ${open?"open":""}><summary>Poročilo tekme</summary><div class="det">${open?report(m):""}</div></details>`}
 function matchCard(m){const bv=bestVal(m);
-  return `<article class="card mcard"><details class="mx"><summary title="Prikaži trge">${head(m)}<span class="chev" aria-hidden="true">▾</span></summary><div class="mbody">${probBar(m)}${keyCells(m)}<div class="acts">${bv}<details><summary>Vsi trgi (${m.mk.length})</summary><div class="det">${marketTable(m)}</div></details>${details(m,false)}</div></div></details></article>`}
+  return `<article class="card mcard"><details class="mx"><summary title="Prikaži trge">${head(m)}<span class="mxr"><button type="button" class="fav${isFav(m)?" on":""}" data-favid="${esc(m.id)}" data-ts="${m.ts}" aria-pressed="${isFav(m)}" aria-label="${isFav(m)?"Odstrani iz priljubljenih":"Dodaj med priljubljene"}">${isFav(m)?"★":"☆"}</button><span class="chev" aria-hidden="true">▾</span></span></summary><div class="mbody">${probBar(m)}${keyCells(m)}<div class="acts">${bv}<details><summary>Vsi trgi (${m.mk.length})</summary><div class="det">${marketTable(m)}</div></details>${details(m,false)}</div></div></details></article>`}
 
 function renderTekme(){
   filters(true);
-  const list=filtered(true);
+  const all=filtered(true);const nf=all.filter(isFav).length;
+  $("#filters").insertAdjacentHTML("beforeend",`<div class="row" role="group" aria-label="Priljubljene"><button class="chip favchip" data-fav="1" aria-pressed="${st.favOnly}">★ Priljubljene <small>${nf}</small></button></div>`);
+  const list=st.favOnly?all.filter(isFav):all;
+  if(st.favOnly&&!list.length)return '<div class="empty">Za ta dan še nimaš priljubljenih tekem. Tapni zvezdico ☆ pri tekmi, da jo dodaš.</div>';
   setIntro("Vse tekme izbranega dne z mojimi kvotami za vse trge in primerjavo s kvotami stavnice. Klikni tekmo, da odpreš trge. Zelena vrednost pomeni, da je kvota stavnice višja od moje poštene kvote.");
   if(!list.length)return '<div class="empty">Za izbrani dan in šport ni tekem.</div>';
   return bySport(list).map(([s,arr])=>`<section class="sport"><h2>${spIcon(s)}${s}<small>${arr.length} tekem</small></h2>${byLeague(arr).map(([lg,ms])=>`<button class="lg" data-sport="${esc(s)}" data-league="${esc(lg)}" title="Prikaži samo to ligo">${esc(lg)} <small>${ms.length}</small></button>${ms.map(matchCard).join("")}`).join("")}</section>`).join("");
@@ -918,6 +929,11 @@ function render(){
 }
 function route(){const h=location.hash.slice(1);st.view=["tekme","danes","stave","napovedi","odstopanja","razlike","uspesnost","pickswise","zatebe","stavi","moje"].includes(h)?h:"stavi";render()}
 const MID=()=>{const o={};M.forEach(m=>o[m.id]=m);return o};let MIDX={};
+$("#out").addEventListener("click",e=>{const b=e.target.closest("button.fav");if(!b)return;e.preventDefault();e.stopPropagation();
+  const id=b.dataset.favid;if(FAV[id])delete FAV[id];else FAV[id]=+b.dataset.ts;saveFav();
+  const on=!!FAV[id];b.classList.toggle("on",on);b.textContent=on?"★":"☆";b.setAttribute("aria-pressed",String(on));b.setAttribute("aria-label",on?"Odstrani iz priljubljenih":"Dodaj med priljubljene");
+  const c=document.querySelector(".favchip small");if(c)c.textContent=String(filtered(true).filter(isFav).length);
+  if(st.favOnly&&!on)render();},true);
 $("#out").addEventListener("toggle",e=>{const d=e.target;if(d.tagName!=="DETAILS"||!d.open||!d.dataset.rep)return;const box=d.querySelector(".det");if(box&&!box.dataset.f){const m=MIDX[d.dataset.rep];if(m){box.innerHTML=report(m);box.dataset.f="1"}}},true);
 $("#out").addEventListener("change",e=>{if(e.target.id==="hidelow"){st.hideLow=e.target.checked;render()}});
 addEventListener("hashchange",route);
@@ -965,7 +981,7 @@ $("#out").addEventListener("click",async e=>{
 });
 $("#moreBtn").addEventListener("click",()=>{const sh=$("#moreSheet");sh.hidden=!sh.hidden;$("#moreBtn").setAttribute("aria-expanded",String(!sh.hidden))});
 $("#moreSheet").addEventListener("click",e=>{if(e.target===e.currentTarget)e.currentTarget.hidden=true});
-$("#filters").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.day)st.day=b.dataset.day;if(b.dataset.sport){if(b.dataset.sport!==st.sport)st.league="Vse";st.sport=b.dataset.sport}if(b.dataset.league)st.league=b.dataset.league;render()});
+$("#filters").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.fav){st.favOnly=!st.favOnly;render();return}if(b.dataset.day)st.day=b.dataset.day;if(b.dataset.sport){if(b.dataset.sport!==st.sport)st.league="Vse";st.sport=b.dataset.sport}if(b.dataset.league)st.league=b.dataset.league;render()});
 $("#out").addEventListener("click",e=>{const b=e.target.closest("button.lg");if(!b)return;st.sport=b.dataset.sport;st.league=b.dataset.league;render();window.scrollTo({top:0})});
 route();
 
