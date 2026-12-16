@@ -297,6 +297,13 @@ details.addf>.forms{margin-top:8px}
 .mbh>span:first-child,.mbr .bd{flex:1;min-width:0}
 .mbr .bd b{overflow-wrap:anywhere}.mbr .bd .src{display:block}
 .mbr:last-child{border-bottom:0}
+.mbr{flex-wrap:wrap}.legl{flex-basis:100%;display:flex;flex-direction:column;gap:0;margin-top:2px;padding-left:10px;border-left:2px solid var(--line)}
+.legr{display:flex;align-items:center;gap:8px}.legr .lt{flex:1;min-width:0;font-size:13px;overflow-wrap:anywhere}
+.legr .ico{width:28px;height:28px}.lsp{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.legs{display:flex;flex-direction:column;gap:6px}.legs h5{margin:0;font-size:13px;color:var(--muted)}
+.leg{display:grid;grid-template-columns:minmax(0,1fr) 80px 32px;gap:6px;align-items:center;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.leg .lSel{grid-column:1/-1;grid-row:2}
+.leg select,.leg input{min-width:0}
 .bn{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
 .nums{display:grid;grid-template-columns:42px 66px 74px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .acts-in{display:inline-flex;align-items:center;gap:2px}
@@ -770,15 +777,29 @@ const ICO={
   vrnjena:'<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3.5L22 20.5H2z" fill="currentColor"/><path d="M12 10v4.5" stroke="#0d0f17" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="17.6" r="1.3" fill="#0d0f17"/></svg>',
   del:'<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'};
 const ILBL={dobljena:"zadeta",izgubljena:"ni zadeta",vrnjena:"void (vrnjena)"};
-function betActs(b,canw){
+function betActs(b,canw,leg){
   const ic=k=>{const on=b.status===k,cls=`ico i-${k}${on?" on":""}${b.status!=="odprta"&&!on?" dim":""}`;
     if(!canw)return on?`<span class="${cls}" title="${ILBL[k]}">${ICO[k]}</span>`:"";
-    return `<button type="button" class="${cls}" data-set="${esc(b._id)}" data-to="${on?"odprta":k}" aria-pressed="${on}" aria-label="${on?"Odznači: "+ILBL[k]:ILBL[k]}" title="${ILBL[k]}">${ICO[k]}</button>`};
+    return `<button type="button" class="${cls}" ${leg?"data-leg":"data-set"}="${esc(b._id)}" data-to="${on?"odprta":k}" aria-pressed="${on}" aria-label="${on?"Odznači: "+ILBL[k]:ILBL[k]}" title="${ILBL[k]}">${ICO[k]}</button>`};
   let h=["dobljena","izgubljena","vrnjena"].map(ic).join("");
   if(!canw&&b.status==="odprta")h=`<span class="meta">odprta</span>`;
-  if(canw)h+=`<button type="button" class="ico i-del" data-delbet="${esc(b._id)}" aria-label="Izbriši stavo" title="Izbriši stavo">${ICO.del}</button>`;
+  if(canw&&leg)h+=`<span class="ico" aria-hidden="true"></span>`;
+  if(canw&&!leg)h+=`<button type="button" class="ico i-del" data-delbet="${esc(b._id)}" aria-label="Izbriši stavo" title="Izbriši stavo">${ICO.del}</button>`;
   return `<span class="acts-in">${h}</span>`;
 }
+const BSPORTS=["Nogomet","Košarka","Ameriški nogomet","Hokej","Tenis","Pikado","MMA","Rokomet","Baseball","Drugo"];
+const LRES={won:"dobljena",lost:"izgubljena",void:"vrnjena"};
+function legRow(){return `<div class="leg"><select class="lSport" aria-label="Šport">${BSPORTS.map(x=>`<option>${esc(x)}</option>`).join("")}</select><input class="lSel" type="text" maxlength="120" placeholder="Izbira, npr. Arsenal zmaga"><input class="lOdds" type="number" step="0.01" min="1.01" placeholder="kvota" aria-label="Kvota izbire"><button type="button" class="ico i-del" data-dleg="1" aria-label="Odstrani izbiro">${ICO.izgubljena}</button></div>`}
+// each pick as a 1-unit single: settled legs of combos plus settled singles
+function pickList(bets){const out=[];bets.forEach(b=>{
+  if(b.legs&&b.legs.length)b.legs.forEach(l=>{if(l.res==="won"||l.res==="lost")out.push({sport:l.sport||b.sport,odds:+l.odds||null,w:l.res==="won"})});
+  else if(b.status==="dobljena"||b.status==="izgubljena")out.push({sport:b.sport,odds:+b.odds,w:b.status==="dobljena"})});return out}
+// ticket status from its legs
+function legStatus(b,legs){if(legs.some(l=>l.res==="lost"))return {status:"izgubljena",ret:null};
+  if(legs.some(l=>!l.res))return {status:"odprta",ret:null};
+  if(legs.every(l=>l.res==="void"))return {status:"vrnjena",ret:null};
+  if(legs.some(l=>l.res==="void")&&legs.every(l=>+l.odds>0))return {status:"dobljena",ret:+(b.stake*legs.filter(l=>l.res==="won").reduce((a,l)=>a*l.odds,1)).toFixed(2)};
+  return {status:"dobljena",ret:null}}
 function todayISO(){return fmtKey.format(new Date())}
 function renderMoje(){
   if(!window.EDGE_PWA)return `<section class="hero-stavi"><h2>Uspešnost</h2><p>Tvoje stave, pologi in dvigi se vodijo v aplikaciji EdgeLab na telefonu. Tam jih vnašaš, tam se računata plus/minus in graf. Šifrirani so z geslom, zato jih Claudova različica ne prikazuje.</p></section><div class="frow"><a class="btn" href="https://loboda77.github.io/Edgelab/#moje" target="_blank" rel="noopener">Odpri Uspešnost v aplikaciji</a></div>${VAULT?"":`<div class="note">Geslo za aplikacijo še ni nastavljeno.</div>`}`;
@@ -801,16 +822,20 @@ function renderMoje(){
   if(done.length){
     const grp=(f)=>{const g={};done.forEach(b=>{const k=f(b)||"–";(g[k]=g[k]||{n:0,w:0,s:0,p:0});g[k].n++;g[k].s+= +b.stake;g[k].p+=betRet(b)-b.stake;if(b.status==="dobljena")g[k].w++});return Object.entries(g).sort((a,b)=>b[1].n-a[1].n)};
     const tb=(t,rows)=>`<div class="tbl"><table><thead><tr><th>${t}</th><th>Stav</th><th>Zadetih</th><th>Vložek</th><th>Dobiček</th><th>ROI</th></tr></thead><tbody>${rows.map(([k,v])=>`<tr><td>${esc(k)}</td><td class="num">${v.n}</td><td class="num">${v.w}</td><td class="num">${eur(v.s)}</td><td class="num ${v.p>=0?"pos":"neg"}">${sgnEur(v.p)}</td><td class="num ${v.p>=0?"pos":"neg"}">${(v.p>=0?"+":"")+(100*v.p/v.s).toFixed(0)} %</td></tr>`).join("")}</tbody></table></div>`;
+    const pk=pickList(MYB);
+    if(pk.length){const g={};pk.forEach(x=>{const k=x.sport||"–";(g[k]=g[k]||{n:0,w:0,u:0,on:0});g[k].n++;if(x.w)g[k].w++;if(x.odds){g[k].on++;g[k].u+=x.w?x.odds-1:-1}});
+      h+=`<section class="sport"><h2>Uspešnost po športu<small>vsaka izbira kot single</small></h2><div class="tbl"><table style="min-width:0"><thead><tr><th>Šport</th><th>Zadetih</th><th>%</th><th>Dobiček</th></tr></thead><tbody>${Object.entries(g).sort((a,b)=>b[1].n-a[1].n).map(([k,v])=>`<tr><td>${esc(k)}</td><td class="num">${v.w}/${v.n}</td><td class="num">${Math.round(100*v.w/v.n)} %</td><td class="num ${v.u>=0?"pos":"neg"}">${v.on?(v.u>=0?"+":"")+v.u.toFixed(2)+" e":"–"}</td></tr>`).join("")}</tbody></table></div><div class="note">Vsaka izbira (tudi iz dvojnih, trojnih in bet builderjev) se šteje kot single z vložkom 1 enote: zadeta prinese kvota − 1, nezadeta −1. Void izbire se ne štejejo.</div></section>`}
     h+=`<details class="how"><summary>Razčlenitev po vrsti stave, športu in trgu</summary><div class="rep">${tb("Vrsta",grp(b=>b.kind))}${tb("Šport",grp(b=>b.sport))}${tb("Trg",grp(b=>b.market))}${tb("Kdaj",grp(b=>b.live?"v živo":"pred tekmo"))}</div></details>`;
   }
   // forms
-  const sp=["Nogomet","Košarka","Ameriški nogomet","Hokej","Tenis","Pikado","MMA","Rokomet","Baseball","Drugo"];
+  const sp=BSPORTS;
   const opt=(a,v)=>a.map(x=>`<option${x===v?" selected":""}>${esc(x)}</option>`).join("");
   const CANW=!window.EDGE_PWA||window.EDGE_CANWRITE;
   if(window.EDGE_PWA&&!window.EDGE_CANWRITE)h+=window.EDGE_TOKENVIEW();
   if(CANW)h+=`<details class="addf"${FORMOPEN?" open":""}><summary>Dodaj stavo, polog ali dvig</summary><section class="forms"><form id="fBet" class="frm"><h4>Dodaj stavo</h4>
     <div class="fg"><label>Datum<input id="bDate" type="date" value="${todayISO()}" required></label><label>Šport<select id="bSport">${opt(sp,"Nogomet")}</select></label><label>Vrsta<select id="bKind">${opt(KINDS,"posamična")}</select></label><label>Trg<select id="bMkt">${opt(MKTS,"Over/Under")}</select></label></div>
-    <label class="wide">Stava in tekma<input id="bDesc" type="text" placeholder="npr. Over 213.5 · Pacers – Knicks" required maxlength="200"></label>
+    <div id="bLegs" class="legs" hidden><h5>Izbire na listku</h5><div id="bLegList">${legRow()}${legRow()}</div><button type="button" class="lnk" id="bAddLeg">+ dodaj izbiro</button><p class="note" style="margin:0">Za vsako izbiro izberi šport in vpiši kvoto. Skupna kvota se izračuna sama.</p></div>
+    <label class="wide"><span id="bDescL">Stava in tekma</span><input id="bDesc" type="text" placeholder="npr. Over 213.5 · Pacers – Knicks" required maxlength="200"></label>
     <div class="fg"><label>Kvota<input id="bOdds" type="number" step="0.01" min="1.01" placeholder="1.90" required></label><label>Vložek €<input id="bStake" type="number" step="0.01" min="0.01" placeholder="20" required></label><label>Izplačilo €<input id="bPay" type="number" step="0.01" min="0.01" placeholder="38.00" required></label></div>
     <p class="note" style="margin:0">Izplačilo se izračuna samo (kvota × vložek); popravi ga, če je na listku drugače. Stava se shrani kot odprta, ko je končana, jo označiš z »zadeta« ali »ni zadeta«.</p>
     <label class="chk"><input id="bLive" type="checkbox"> Stava v živo</label>
@@ -824,7 +849,7 @@ function renderMoje(){
     const g={};MYB.forEach(b=>{(g[b.placed]=g[b.placed]||[]).push(b)});
     h+=Object.keys(g).sort().reverse().map(d=>{const arr=g[d].sort((a,b)=>(a.created||0)-(b.created||0));const p=arr.reduce((a,b)=>a+(betRet(b)==null?0:betRet(b)-b.stake),0);
       return `<section class="sport"><h2>${esc(fmtDay.format(new Date(d+"T12:00:00")))}<small class="${p>=0?"pos":"neg"}">${sgnEur(p)} · ${arr.length} stav</small></h2><div class="mbl"><div class="mbh"><span>Stava</span><span class="nums"><span>Kvota</span><span>Vložek</span><span>Izplačilo</span></span></div>${arr.map(b=>{const r=betRet(b);
-        return `<div class="mbr"><div class="bd"><b>${esc(b.desc)}</b>${b.legs&&b.legs.length?`<span class="src">${b.legs.map(l=>esc((l.res==="won"?"✓ ":l.res==="lost"?"✗ ":"")+l.sel+(l.odds?" @"+l.odds:""))).join(" · ")}</span>`:""}<span class="src">${esc(b.sport||"")} · ${esc(b.market||"")}${b.live?" · v živo":""}</span></div><div class="bn"><span class="nums"><span>${odd(b.odds)}</span><span>${eur(+b.stake)}</span><span>${r==null?`<span class="meta">${eur(betPay(b))}</span>`:eur(r)}</span></span>${betActs(b,CANW)}</div></div>`}).join("")}</div></section>`}).join("");
+        return `<div class="mbr"><div class="bd"><b>${esc(b.desc)}</b><span class="src">${esc(b.sport||"")} · ${esc(b.market||"")}${b.live?" · v živo":""}</span></div><div class="bn"><span class="nums"><span>${odd(b.odds)}</span><span>${eur(+b.stake)}</span><span>${r==null?`<span class="meta">${eur(betPay(b))}</span>`:eur(r)}</span></span>${betActs(b,CANW)}</div>${b.legs&&b.legs.length?`<div class="legl">${b.legs.map((l,i)=>`<div class="legr"><span class="lt"><span class="lsp">${esc(l.sport||"")}</span> ${esc(l.sel)}${l.odds?` <span class="meta">@${odd(+l.odds)}</span>`:""}</span>${betActs({_id:b._id+":"+i,status:LRES[l.res]||"odprta"},CANW,true)}</div>`).join("")}</div>`:""}</div>`}).join("")}</div></section>`}).join("");
   }
   if(!window.EDGE_PWA)h+=`<details class="addf"><summary>Geslo za aplikacijo na telefonu</summary><form id="fPass" class="frm" style="margin-top:8px"><p class="note" style="margin:0">${VAULT?`Geslo je nastavljeno (${esc(fmtFull.format(new Date(VAULT.created)))}). Nova nastavitev zamenja staro geslo.`:"Geslo še ni nastavljeno."} V aplikaciji na telefonu (GitHub) so tvoje stave šifrirane in se odklenejo s tem geslom. Geslo ostane samo na tej napravi; če ga pozabiš, nastavi novo.</p><div class="fg"><label>Geslo (vsaj 10 znakov)<input id="pw1" type="password" minlength="10" autocomplete="new-password" required></label><label>Ponovi geslo<input id="pw2" type="password" minlength="10" autocomplete="new-password" required></label></div><div class="frow"><button type="submit" class="btn">Nastavi geslo</button><span class="fmsg" id="pMsg" role="status"></span></div></form></details>`;
   return h;
@@ -978,7 +1003,16 @@ $("#out").addEventListener("click",e=>{const b=e.target.closest("button.fav");if
   const c=document.querySelector(".favchip small");if(c)c.textContent=String(filtered(true).filter(isFav).length);
   if(st.favOnly&&!on)render();},true);
 $("#out").addEventListener("toggle",e=>{const d=e.target;if(d.tagName!=="DETAILS"||!d.open||!d.dataset.rep)return;const box=d.querySelector(".det");if(box&&!box.dataset.f){const m=MIDX[d.dataset.rep];if(m){box.innerHTML=report(m);box.dataset.f="1"}}},true);
-$("#out").addEventListener("input",e=>{const t=e.target;if(t.id==="bPay"){t.dataset.man=t.value?"1":"";return}
+function legsOdds(){const o=$("#bOdds");if(!o||o.dataset.man)return;const v=[...document.querySelectorAll("#bLegList .lOdds")].map(x=>+x.value).filter(x=>x>0);
+  o.value=v.length>=2?v.reduce((a,x)=>a*x,1).toFixed(2):"";o.dispatchEvent(new Event("input",{bubbles:true}))}
+$("#out").addEventListener("change",e=>{if(e.target.id!=="bKind")return;const c=e.target.value!=="posamična";$("#bLegs").hidden=!c;$("#bSport").closest("label").hidden=c;
+  $("#bDesc").required=!c;$("#bDescL").textContent=c?"Opis listka (neobvezno)":"Stava in tekma"});
+$("#out").addEventListener("click",e=>{const t=e.target.closest("button");if(!t)return;
+  if(t.id==="bAddLeg"){$("#bLegList").insertAdjacentHTML("beforeend",legRow());return}
+  if(t.dataset.dleg){t.closest(".leg").remove();legsOdds()}});
+$("#out").addEventListener("input",e=>{const t=e.target;if(t.classList.contains("lOdds")){legsOdds();return}
+  if(t.id==="bOdds"&&e.isTrusted)t.dataset.man=t.value?"1":"";
+  if(t.id==="bPay"){t.dataset.man=t.value?"1":"";return}
   if(t.id==="bOdds"||t.id==="bStake"){const p=$("#bPay"),o=+$("#bOdds").value,k=+$("#bStake").value;if(p&&!p.dataset.man)p.value=o>0&&k>0?(o*k).toFixed(2):""}});
 $("#out").addEventListener("change",e=>{if(e.target.id==="hidelow"){st.hideLow=e.target.checked;render()}});
 addEventListener("hashchange",route);
@@ -1008,6 +1042,13 @@ $("#out").addEventListener("submit",async e=>{
       if(!(pay>0))throw {message:"vpiši izplačilo"};
       const d={placed:$("#bDate").value,settled:stv==="odprta"?null:$("#bDate").value,sport:$("#bSport").value,kind:$("#bKind").value,market:$("#bMkt").value,desc:$("#bDesc").value.trim(),odds,stake,status:stv,live:$("#bLive").checked,created:Date.now()};
       d.pay=pay;d.ret=null;
+      if(d.kind!=="posamična"){
+        const legs=[...document.querySelectorAll("#bLegList .leg")].map(r=>({sport:r.querySelector(".lSport").value,sel:r.querySelector(".lSel").value.trim(),odds:+r.querySelector(".lOdds").value||null,res:null})).filter(l=>l.sel);
+        if(legs.length<2)throw {message:"vpiši vsaj dve izbiri"};
+        if(legs.some(l=>!l.odds))throw {message:"vpiši kvoto za vsako izbiro"};
+        d.legs=legs;const ss=[...new Set(legs.map(l=>l.sport))];d.sport=ss.length===1?ss[0]:"Mešano";
+        if(!d.desc)d.desc=legs.map(l=>l.sel).join(" + ");
+      }
       await DBW.collection("mybets").add(d);
     }else{
       await DBW.collection("bank").add({date:$("#kDate").value,type:$("#kType").value,amount:+$("#kAmt").value,created:Date.now()});
@@ -1019,6 +1060,10 @@ $("#out").addEventListener("submit",async e=>{
 $("#out").addEventListener("click",async e=>{
   const b=e.target.closest("button");if(!b||!DBW)return;
   try{
+    if(b.dataset.leg){b.disabled=true;const [id,i]=b.dataset.leg.split(":"),bet=MYB.find(x=>x._id===id);if(!bet)return;
+      const to=b.dataset.to,res={dobljena:"won",izgubljena:"lost",vrnjena:"void"}[to]||null;
+      const legs=bet.legs.map((l,j)=>j===+i?Object.assign({},l,{res}):l),st=legStatus(bet,legs);
+      await DBW.doc("mybets/"+id).update({legs,status:st.status,ret:st.ret,settled:st.status==="odprta"?null:todayISO()});return}
     if(b.dataset.set){b.disabled=true;const to=b.dataset.to;await DBW.doc("mybets/"+b.dataset.set).update({status:to,settled:to==="odprta"?null:todayISO()})}
     else if(b.dataset.delbet){if(b.dataset.sure!=="1"){b.dataset.sure="1";b.classList.add("sure");b.textContent="Izbrišem?";return}await DBW.doc("mybets/"+b.dataset.delbet).delete()}
     else if(b.dataset.delbank){if(b.dataset.sure!=="1"){b.dataset.sure="1";b.textContent="Res izbrišem?";return}await DBW.doc("bank/"+b.dataset.delbank).delete()}
