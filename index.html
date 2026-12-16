@@ -310,7 +310,9 @@ details.addf>.forms{margin-top:8px}
 .ico{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:8px;border:0;background:none;padding:0;cursor:pointer;color:var(--muted)}
 .ico.i-dobljena{color:#3ddc84}.ico.i-izgubljena{color:#ff5a5f}.ico.i-vrnjena{color:#ffc93c}
 .ico.on{background:rgba(255,255,255,.08)}.ico.dim{opacity:.25}
-.ico.i-del{color:var(--muted);margin-left:6px}.ico.i-del.sure{color:#ff5a5f;width:auto;padding:0 6px;font-size:12px}
+.ico.i-co{color:#5ab4ff}
+.ico.i-del{color:var(--muted);margin-left:6px}
+.coF{flex-basis:100%;display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;justify-content:flex-end;padding:6px 0}.coF label{display:flex;flex-direction:column;font-size:12px;color:var(--muted)}.coF input{width:110px}.ico.i-del.sure{color:#ff5a5f;width:auto;padding:0 6px;font-size:12px}
 svg.chart .bp{fill:var(--pos);opacity:.75} svg.chart .bn{fill:var(--neg);opacity:.75}
 svg.chart .cumline{stroke:var(--accent);fill:none;stroke-width:2.2} svg.chart .cumdot{fill:var(--accent)}
 .legend{display:flex;gap:16px;font-size:12px;color:var(--muted)}
@@ -775,15 +777,20 @@ const ICO={
   dobljena:'<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   izgubljena:'<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>',
   vrnjena:'<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3.5L22 20.5H2z" fill="currentColor"/><path d="M12 10v4.5" stroke="#0d0f17" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="17.6" r="1.3" fill="#0d0f17"/></svg>',
+  "cash out":'<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 8.6a4.3 4.3 0 1 0 0 6.8M7 10.8h6M7 13.4h6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>',
   del:'<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'};
-const ILBL={dobljena:"zadeta",izgubljena:"ni zadeta",vrnjena:"void (vrnjena)"};
+const ILBL={dobljena:"zadeta",izgubljena:"ni zadeta",vrnjena:"void (vrnjena)","cash out":"cash out (predčasno izplačilo)"};
 function betActs(b,canw,leg){
   const ic=k=>{const on=b.status===k,cls=`ico i-${k}${on?" on":""}${b.status!=="odprta"&&!on?" dim":""}`;
     if(!canw)return on?`<span class="${cls}" title="${ILBL[k]}">${ICO[k]}</span>`:"";
     return `<button type="button" class="${cls}" ${leg?"data-leg":"data-set"}="${esc(b._id)}" data-to="${on?"odprta":k}" aria-pressed="${on}" aria-label="${on?"Odznači: "+ILBL[k]:ILBL[k]}" title="${ILBL[k]}">${ICO[k]}</button>`};
   let h=["dobljena","izgubljena","vrnjena"].map(ic).join("");
+  if(!leg){const on=b.status==="cash out",cls=`ico i-co${on?" on":""}${b.status!=="odprta"&&!on?" dim":""}`;
+    if(canw)h+=on?`<button type="button" class="${cls}" data-set="${esc(b._id)}" data-to="odprta" aria-pressed="true" aria-label="Odznači cash out" title="cash out">${ICO["cash out"]}</button>`
+      :`<button type="button" class="${cls}" data-co="${esc(b._id)}" aria-label="${ILBL["cash out"]}" title="cash out">${ICO["cash out"]}</button>`;
+    else if(on)h+=`<span class="${cls}" title="cash out">${ICO["cash out"]}</span>`}
   if(!canw&&b.status==="odprta")h=`<span class="meta">odprta</span>`;
-  if(canw&&leg)h+=`<span class="ico" aria-hidden="true"></span>`;
+  if(canw&&leg)h+=`<span class="ico" aria-hidden="true"></span><span class="ico i-sp" aria-hidden="true"></span>`;
   if(canw&&!leg)h+=`<button type="button" class="ico i-del" data-delbet="${esc(b._id)}" aria-label="Izbriši stavo" title="Izbriši stavo">${ICO.del}</button>`;
   return `<span class="acts-in">${h}</span>`;
 }
@@ -849,7 +856,7 @@ function renderMoje(){
     const g={};MYB.forEach(b=>{(g[b.placed]=g[b.placed]||[]).push(b)});
     h+=Object.keys(g).sort().reverse().map(d=>{const arr=g[d].sort((a,b)=>(a.created||0)-(b.created||0));const p=arr.reduce((a,b)=>a+(betRet(b)==null?0:betRet(b)-b.stake),0);
       return `<section class="sport"><h2>${esc(fmtDay.format(new Date(d+"T12:00:00")))}<small class="${p>=0?"pos":"neg"}">${sgnEur(p)} · ${arr.length} stav</small></h2><div class="mbl"><div class="mbh"><span>Stava</span><span class="nums"><span>Kvota</span><span>Vložek</span><span>Izplačilo</span></span></div>${arr.map(b=>{const r=betRet(b);
-        return `<div class="mbr"><div class="bd"><b>${esc(b.desc)}</b><span class="src">${esc(b.sport||"")} · ${esc(b.market||"")}${b.live?" · v živo":""}</span></div><div class="bn"><span class="nums"><span>${odd(b.odds)}</span><span>${eur(+b.stake)}</span><span>${r==null?`<span class="meta">${eur(betPay(b))}</span>`:eur(r)}</span></span>${betActs(b,CANW)}</div>${b.legs&&b.legs.length?`<div class="legl">${b.legs.map((l,i)=>`<div class="legr"><span class="lt"><span class="lsp">${esc(l.sport||"")}</span> ${esc(l.sel)}${l.odds?` <span class="meta">@${odd(+l.odds)}</span>`:""}</span>${betActs({_id:b._id+":"+i,status:LRES[l.res]||"odprta"},CANW,true)}</div>`).join("")}</div>`:""}</div>`}).join("")}</div></section>`}).join("");
+        return `<div class="mbr"><div class="bd"><b>${esc(b.desc)}</b><span class="src">${esc(b.sport||"")} · ${esc(b.market||"")}${b.live?" · v živo":""}</span></div><div class="bn"><span class="nums"><span>${odd(b.odds)}</span><span>${eur(+b.stake)}</span><span>${r==null?`<span class="meta">${eur(betPay(b))}</span>`:eur(r)}</span></span>${betActs(b,CANW)}</div>${CANW?`<form class="coF" data-coid="${esc(b._id)}" hidden><label>Izplačano €<input type="number" step="0.01" min="0" required placeholder="${(+b.stake).toFixed(2)}"></label><button type="submit" class="btn">Shrani cash out</button><button type="button" class="lnk" data-cocancel="1">Prekliči</button></form>`:""}${b.legs&&b.legs.length?`<div class="legl">${b.legs.map((l,i)=>`<div class="legr"><span class="lt"><span class="lsp">${esc(l.sport||"")}</span> ${esc(l.sel)}${l.odds?` <span class="meta">@${odd(+l.odds)}</span>`:""}</span>${betActs({_id:b._id+":"+i,status:LRES[l.res]||"odprta"},CANW,true)}</div>`).join("")}</div>`:""}</div>`}).join("")}</div></section>`}).join("");
   }
   if(!window.EDGE_PWA)h+=`<details class="addf"><summary>Geslo za aplikacijo na telefonu</summary><form id="fPass" class="frm" style="margin-top:8px"><p class="note" style="margin:0">${VAULT?`Geslo je nastavljeno (${esc(fmtFull.format(new Date(VAULT.created)))}). Nova nastavitev zamenja staro geslo.`:"Geslo še ni nastavljeno."} V aplikaciji na telefonu (GitHub) so tvoje stave šifrirane in se odklenejo s tem geslom. Geslo ostane samo na tej napravi; če ga pozabiš, nastavi novo.</p><div class="fg"><label>Geslo (vsaj 10 znakov)<input id="pw1" type="password" minlength="10" autocomplete="new-password" required></label><label>Ponovi geslo<input id="pw2" type="password" minlength="10" autocomplete="new-password" required></label></div><div class="frow"><button type="submit" class="btn">Nastavi geslo</button><span class="fmsg" id="pMsg" role="status"></span></div></form></details>`;
   return h;
@@ -1008,6 +1015,8 @@ function legsOdds(){const o=$("#bOdds");if(!o||o.dataset.man)return;const v=[...
 $("#out").addEventListener("change",e=>{if(e.target.id!=="bKind")return;const c=e.target.value!=="posamična";$("#bLegs").hidden=!c;$("#bSport").closest("label").hidden=c;
   $("#bDesc").required=!c;$("#bDescL").textContent=c?"Opis listka (neobvezno)":"Stava in tekma"});
 $("#out").addEventListener("click",e=>{const t=e.target.closest("button");if(!t)return;
+  if(t.dataset.co){const f=t.closest(".mbr").querySelector(".coF");f.hidden=!f.hidden;if(!f.hidden)f.querySelector("input").focus();return}
+  if(t.dataset.cocancel){t.closest(".coF").hidden=true;return}
   if(t.id==="bAddLeg"){$("#bLegList").insertAdjacentHTML("beforeend",legRow());return}
   if(t.dataset.dleg){t.closest(".leg").remove();legsOdds()}});
 $("#out").addEventListener("input",e=>{const t=e.target;if(t.classList.contains("lOdds")){legsOdds();return}
@@ -1020,6 +1029,10 @@ $("#out").addEventListener("toggle",e=>{if(e.target.classList&&e.target.classLis
 $("#out").addEventListener("focusout",()=>{setTimeout(()=>{if(needR&&st.view==="moje"){const a=document.activeElement;if(!(a&&a.closest&&a.closest("#out form")&&/INPUT|SELECT|TEXTAREA/.test(a.tagName))){needR=false;render()}}},200)});
 $("#out").addEventListener("submit",async e=>{
   const f=e.target;
+  if(f.classList.contains("coF")){e.preventDefault();if(!DBW)return;const v=+f.querySelector("input").value,btn=f.querySelector("button[type=submit]");
+    if(!(v>=0))return;btn.disabled=true;btn.textContent="Shranjujem…";
+    try{await DBW.doc("mybets/"+f.dataset.coid).update({status:"cash out",ret:+v.toFixed(2),settled:todayISO()})}catch(err){btn.disabled=false;btn.textContent="Napaka – poskusi znova"}
+    return}
   if(f.id==="fPass"){e.preventDefault();const m=$("#pMsg"),a=$("#pw1").value,b2=$("#pw2").value;
     if(a.length<10){m.textContent="Geslo mora imeti vsaj 10 znakov.";return}if(a!==b2){m.textContent="Gesli se ne ujemata.";return}
     m.textContent="Nastavljam…";
@@ -1064,7 +1077,8 @@ $("#out").addEventListener("click",async e=>{
       const to=b.dataset.to,res={dobljena:"won",izgubljena:"lost",vrnjena:"void"}[to]||null;
       const legs=bet.legs.map((l,j)=>j===+i?Object.assign({},l,{res}):l),st=legStatus(bet,legs);
       await DBW.doc("mybets/"+id).update({legs,status:st.status,ret:st.ret,settled:st.status==="odprta"?null:todayISO()});return}
-    if(b.dataset.set){b.disabled=true;const to=b.dataset.to;await DBW.doc("mybets/"+b.dataset.set).update({status:to,settled:to==="odprta"?null:todayISO()})}
+    if(b.dataset.set){b.disabled=true;const to=b.dataset.to,bet=MYB.find(x=>x._id===b.dataset.set),u={status:to,settled:to==="odprta"?null:todayISO()};
+      if(bet&&bet.status==="cash out")u.ret=null;await DBW.doc("mybets/"+b.dataset.set).update(u)}
     else if(b.dataset.delbet){if(b.dataset.sure!=="1"){b.dataset.sure="1";b.classList.add("sure");b.textContent="Izbrišem?";return}await DBW.doc("mybets/"+b.dataset.delbet).delete()}
     else if(b.dataset.delbank){if(b.dataset.sure!=="1"){b.dataset.sure="1";b.textContent="Res izbrišem?";return}await DBW.doc("bank/"+b.dataset.delbank).delete()}
   }catch(err){b.textContent="Napaka";}
