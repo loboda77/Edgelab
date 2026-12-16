@@ -224,7 +224,7 @@ details.addf>.forms{margin-top:8px}
 .frm input:not([type=checkbox]),.frm select{font:inherit;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 9px;min-width:0;width:100%}
 .frm input:focus-visible,.frm select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .frow{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-.btn{font:inherit;font-weight:600;background:var(--accent);color:var(--accent-ink);border:0;border-radius:8px;padding:8px 16px;cursor:pointer}
+.btn{text-decoration:none;display:inline-block;font:inherit;font-weight:600;background:var(--accent);color:var(--accent-ink);border:0;border-radius:8px;padding:8px 16px;cursor:pointer}
 .btn:disabled{opacity:.6;cursor:default}
 .fmsg{font-size:13px;color:var(--muted)}
 .lnk{font:inherit;font-size:12.5px;background:none;border:0;color:var(--accent);cursor:pointer;padding:2px 4px}
@@ -702,6 +702,7 @@ function renderMoje(){
   // forms
   const sp=["Nogomet","Košarka","Ameriški nogomet","Hokej","Tenis","Pikado","MMA","Rokomet","Baseball","Drugo"];
   const opt=(a,v)=>a.map(x=>`<option${x===v?" selected":""}>${esc(x)}</option>`).join("");
+  if(window.EDGE_PWA)h+=`<div class="frow"><a class="btn" href="https://claude.ai/artifact/JBhw12xzBQrkXVSRRGTZx2#moje" target="_blank" rel="noopener">+ Dodaj stavo, polog ali dvig</a><span class="fmsg">Odpre Claude. Nove stave se tukaj pokažejo naslednje jutro.</span></div>`;
   if(!window.EDGE_PWA)h+=`<details class="addf"${FORMOPEN?" open":""}><summary>Dodaj stavo, polog ali dvig</summary><section class="forms"><form id="fBet" class="frm"><h4>Dodaj stavo</h4>
     <div class="fg"><label>Datum<input id="bDate" type="date" value="${todayISO()}" required></label><label>Šport<select id="bSport">${opt(sp,"Nogomet")}</select></label><label>Vrsta<select id="bKind">${opt(KINDS,"posamična")}</select></label><label>Trg<select id="bMkt">${opt(MKTS,"Over/Under")}</select></label></div>
     <label class="wide">Stava in tekma<input id="bDesc" type="text" placeholder="npr. Over 213.5 · Pacers – Knicks" required maxlength="200"></label>
