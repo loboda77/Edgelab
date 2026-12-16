@@ -302,7 +302,8 @@ details.addf>.forms{margin-top:8px}
 .legr .ico{width:28px;height:28px}.lsp{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
 .legs{display:flex;flex-direction:column;gap:6px}.legs h5{margin:0;font-size:13px;color:var(--muted)}
 .leg{display:grid;grid-template-columns:minmax(0,1fr) 80px 32px;gap:6px;align-items:center;padding-bottom:6px;border-bottom:1px solid var(--line)}
-.leg .lSel{grid-column:1/-1;grid-row:2}
+.leg .lMatch{grid-column:1/-1;grid-row:2}.leg .lSel{grid-column:1/-1;grid-row:3}
+#bMatch,.lMatch{max-width:100%;min-width:0;width:100%}
 .leg select,.leg input{min-width:0}
 .bn{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
 .nums{display:grid;grid-template-columns:42px 66px 74px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -796,7 +797,15 @@ function betActs(b,canw,leg){
 }
 const BSPORTS=["Nogomet","Košarka","Ameriški nogomet","Hokej","Tenis","Pikado","MMA","Rokomet","Baseball","Drugo"];
 const LRES={won:"dobljena",lost:"izgubljena",void:"vrnjena"};
-function legRow(){return `<div class="leg"><select class="lSport" aria-label="Šport">${BSPORTS.map(x=>`<option>${esc(x)}</option>`).join("")}</select><input class="lSel" type="text" maxlength="120" placeholder="Izbira, npr. Arsenal zmaga"><input class="lOdds" type="number" step="0.01" min="1.01" placeholder="kvota" aria-label="Kvota izbire"><button type="button" class="ico i-del" data-dleg="1" aria-label="Odstrani izbiro">${ICO.izgubljena}</button></div>`}
+// matches of one sport from the Tekme data (started up to 4 h ago … next 7 days), grouped by day
+function matchOpts(sport){
+  const now=Date.now()/1000,list=(M||[]).filter(m=>m.sport===sport&&m.ts>now-4*3600&&m.ts<now+7*86400).sort((a,b)=>a.ts-b.ts);
+  if(!list.length)return `<option value="">${M&&M.length?"ni tekem v naslednjih 7 dneh":"tekme se še nalagajo …"}</option>`;
+  const g={};list.forEach(m=>{const k=fmtDay.format(new Date(m.ts*1000));(g[k]=g[k]||[]).push(m)});
+  return `<option value="">– izberi tekmo (neobvezno) –</option>`+Object.entries(g).map(([d,a])=>`<optgroup label="${esc(d)}">${a.map(m=>`<option value="${esc(m.id)}">${fmtTime.format(new Date(m.ts*1000))} ${esc(m.home)} – ${esc(m.away)} (${esc(m.league)})</option>`).join("")}</optgroup>`).join("");
+}
+function fillMatch(sel,sport){if(sel){const v=sel.value;sel.innerHTML=matchOpts(sport);sel.value=v}}
+function legRow(){return `<div class="leg"><select class="lSport" aria-label="Šport">${BSPORTS.map(x=>`<option>${esc(x)}</option>`).join("")}</select><select class="lMatch mSel" aria-label="Tekma">${matchOpts(BSPORTS[0])}</select><input class="lSel" type="text" maxlength="120" placeholder="Izbira, npr. Arsenal zmaga ali Over 2.5"><input class="lOdds" type="number" step="0.01" min="1.01" placeholder="kvota" aria-label="Kvota izbire"><button type="button" class="ico i-del" data-dleg="1" aria-label="Odstrani izbiro">${ICO.izgubljena}</button></div>`}
 // each pick as a 1-unit single: settled legs of combos plus settled singles
 function pickList(bets){const out=[];bets.forEach(b=>{
   if(b.legs&&b.legs.length)b.legs.forEach(l=>{if(l.res==="won"||l.res==="lost")out.push({sport:l.sport||b.sport,odds:+l.odds||null,w:l.res==="won"})});
@@ -842,7 +851,8 @@ function renderMoje(){
   if(CANW)h+=`<details class="addf"${FORMOPEN?" open":""}><summary>Dodaj stavo, polog ali dvig</summary><section class="forms"><form id="fBet" class="frm"><h4>Dodaj stavo</h4>
     <div class="fg"><label>Datum<input id="bDate" type="date" value="${todayISO()}" required></label><label>Šport<select id="bSport">${opt(sp,"Nogomet")}</select></label><label>Vrsta<select id="bKind">${opt(KINDS,"posamična")}</select></label><label>Trg<select id="bMkt">${opt(MKTS,"Over/Under")}</select></label></div>
     <div id="bLegs" class="legs" hidden><h5>Izbire na listku</h5><div id="bLegList">${legRow()}${legRow()}</div><button type="button" class="lnk" id="bAddLeg">+ dodaj izbiro</button><p class="note" style="margin:0">Za vsako izbiro izberi šport in vpiši kvoto. Skupna kvota se izračuna sama.</p></div>
-    <label class="wide"><span id="bDescL">Stava in tekma</span><input id="bDesc" type="text" placeholder="npr. Over 213.5 · Pacers – Knicks" required maxlength="200"></label>
+    <label class="wide" id="bMatchL">Tekma<select id="bMatch" class="mSel">${matchOpts("Nogomet")}</select></label>
+    <label class="wide"><span id="bDescL">Stava</span><input id="bDesc" type="text" placeholder="npr. Over 2.5 ali Arsenal zmaga (tekmo izberi zgoraj)" maxlength="200"></label>
     <div class="fg"><label>Kvota<input id="bOdds" type="number" step="0.01" min="1.01" placeholder="1.90" required></label><label>Vložek €<input id="bStake" type="number" step="0.01" min="0.01" placeholder="20" required></label><label>Izplačilo €<input id="bPay" type="number" step="0.01" min="0.01" placeholder="38.00" required></label></div>
     <p class="note" style="margin:0">Izplačilo se izračuna samo (kvota × vložek); popravi ga, če je na listku drugače. Stava se shrani kot odprta, ko je končana, jo označiš z »zadeta« ali »ni zadeta«.</p>
     <label class="chk"><input id="bLive" type="checkbox"> Stava v živo</label>
@@ -856,7 +866,7 @@ function renderMoje(){
     const g={};MYB.forEach(b=>{(g[b.placed]=g[b.placed]||[]).push(b)});
     h+=Object.keys(g).sort().reverse().map(d=>{const arr=g[d].sort((a,b)=>(a.created||0)-(b.created||0));const p=arr.reduce((a,b)=>a+(betRet(b)==null?0:betRet(b)-b.stake),0);
       return `<section class="sport"><h2>${esc(fmtDay.format(new Date(d+"T12:00:00")))}<small class="${p>=0?"pos":"neg"}">${sgnEur(p)} · ${arr.length} stav</small></h2><div class="mbl"><div class="mbh"><span>Stava</span><span class="nums"><span>Kvota</span><span>Vložek</span><span>Izplačilo</span></span></div>${arr.map(b=>{const r=betRet(b);
-        return `<div class="mbr"><div class="bd"><b>${esc(b.desc)}</b><span class="src">${esc(b.sport||"")} · ${esc(b.market||"")}${b.live?" · v živo":""}</span></div><div class="bn"><span class="nums"><span>${odd(b.odds)}</span><span>${eur(+b.stake)}</span><span>${r==null?`<span class="meta">${eur(betPay(b))}</span>`:eur(r)}</span></span>${betActs(b,CANW)}</div>${CANW?`<form class="coF" data-coid="${esc(b._id)}" hidden><label>Izplačano €<input type="number" step="0.01" min="0" required placeholder="${(+b.stake).toFixed(2)}"></label><button type="submit" class="btn">Shrani cash out</button><button type="button" class="lnk" data-cocancel="1">Prekliči</button></form>`:""}${b.legs&&b.legs.length?`<div class="legl">${b.legs.map((l,i)=>`<div class="legr"><span class="lt"><span class="lsp">${esc(l.sport||"")}</span> ${esc(l.sel)}${l.odds?` <span class="meta">@${odd(+l.odds)}</span>`:""}</span>${betActs({_id:b._id+":"+i,status:LRES[l.res]||"odprta"},CANW,true)}</div>`).join("")}</div>`:""}</div>`}).join("")}</div></section>`}).join("");
+        return `<div class="mbr"><div class="bd"><b>${esc(b.desc)}</b><span class="src">${esc(b.sport||"")} · ${esc(b.market||"")}${b.live?" · v živo":""}</span></div><div class="bn"><span class="nums"><span>${odd(b.odds)}</span><span>${eur(+b.stake)}</span><span>${r==null?`<span class="meta">${eur(betPay(b))}</span>`:eur(r)}</span></span>${betActs(b,CANW)}</div>${CANW?`<form class="coF" data-coid="${esc(b._id)}" hidden><label>Izplačano €<input type="number" step="0.01" min="0" required placeholder="${(+b.stake).toFixed(2)}"></label><button type="submit" class="btn">Shrani cash out</button><button type="button" class="lnk" data-cocancel="1">Prekliči</button></form>`:""}${b.legs&&b.legs.length?`<div class="legl">${b.legs.map((l,i)=>`<div class="legr"><span class="lt"><span class="lsp">${esc(l.sport||"")}</span> ${esc(l.sel)}${l.match&&l.match!==l.sel?` <span class="meta">· ${esc(l.match)}</span>`:""}${l.odds?` <span class="meta">@${odd(+l.odds)}</span>`:""}</span>${betActs({_id:b._id+":"+i,status:LRES[l.res]||"odprta"},CANW,true)}</div>`).join("")}</div>`:""}</div>`}).join("")}</div></section>`}).join("");
   }
   if(!window.EDGE_PWA)h+=`<details class="addf"><summary>Geslo za aplikacijo na telefonu</summary><form id="fPass" class="frm" style="margin-top:8px"><p class="note" style="margin:0">${VAULT?`Geslo je nastavljeno (${esc(fmtFull.format(new Date(VAULT.created)))}). Nova nastavitev zamenja staro geslo.`:"Geslo še ni nastavljeno."} V aplikaciji na telefonu (GitHub) so tvoje stave šifrirane in se odklenejo s tem geslom. Geslo ostane samo na tej napravi; če ga pozabiš, nastavi novo.</p><div class="fg"><label>Geslo (vsaj 10 znakov)<input id="pw1" type="password" minlength="10" autocomplete="new-password" required></label><label>Ponovi geslo<input id="pw2" type="password" minlength="10" autocomplete="new-password" required></label></div><div class="frow"><button type="submit" class="btn">Nastavi geslo</button><span class="fmsg" id="pMsg" role="status"></span></div></form></details>`;
   return h;
@@ -1013,7 +1023,8 @@ $("#out").addEventListener("toggle",e=>{const d=e.target;if(d.tagName!=="DETAILS
 function legsOdds(){const o=$("#bOdds");if(!o||o.dataset.man)return;const v=[...document.querySelectorAll("#bLegList .lOdds")].map(x=>+x.value).filter(x=>x>0);
   o.value=v.length>=2?v.reduce((a,x)=>a*x,1).toFixed(2):"";o.dispatchEvent(new Event("input",{bubbles:true}))}
 $("#out").addEventListener("change",e=>{if(e.target.id!=="bKind")return;const c=e.target.value!=="posamična";$("#bLegs").hidden=!c;$("#bSport").closest("label").hidden=c;
-  $("#bDesc").required=!c;$("#bDescL").textContent=c?"Opis listka (neobvezno)":"Stava in tekma"});
+  $("#bMatchL").hidden=c;$("#bDescL").textContent=c?"Opis listka (neobvezno)":"Stava";$("#bDesc").placeholder=c?"npr. Sobotna trojna":"npr. Over 2.5 ali Arsenal zmaga (tekmo izberi zgoraj)"});
+$("#out").addEventListener("change",e=>{const t=e.target;if(t.id==="bSport")fillMatch($("#bMatch"),t.value);else if(t.classList.contains("lSport"))fillMatch(t.closest(".leg").querySelector(".lMatch"),t.value)});
 $("#out").addEventListener("click",e=>{const t=e.target.closest("button");if(!t)return;
   if(t.dataset.co){const f=t.closest(".mbr").querySelector(".coF");f.hidden=!f.hidden;if(!f.hidden)f.querySelector("input").focus();return}
   if(t.dataset.cocancel){t.closest(".coF").hidden=true;return}
@@ -1025,7 +1036,8 @@ $("#out").addEventListener("input",e=>{const t=e.target;if(t.classList.contains(
   if(t.id==="bOdds"||t.id==="bStake"){const p=$("#bPay"),o=+$("#bOdds").value,k=+$("#bStake").value;if(p&&!p.dataset.man)p.value=o>0&&k>0?(o*k).toFixed(2):""}});
 $("#out").addEventListener("change",e=>{if(e.target.id==="hidelow"){st.hideLow=e.target.checked;render()}});
 addEventListener("hashchange",route);
-$("#out").addEventListener("toggle",e=>{if(e.target.classList&&e.target.classList.contains("addf"))FORMOPEN=e.target.open},true);
+$("#out").addEventListener("toggle",e=>{if(e.target.classList&&e.target.classList.contains("addf")){FORMOPEN=e.target.open;
+  if(FORMOPEN){fillMatch($("#bMatch"),($("#bSport")||{}).value);document.querySelectorAll("#bLegList .leg").forEach(r=>fillMatch(r.querySelector(".lMatch"),r.querySelector(".lSport").value))}}},true);
 $("#out").addEventListener("focusout",()=>{setTimeout(()=>{if(needR&&st.view==="moje"){const a=document.activeElement;if(!(a&&a.closest&&a.closest("#out form")&&/INPUT|SELECT|TEXTAREA/.test(a.tagName))){needR=false;render()}}},200)});
 $("#out").addEventListener("submit",async e=>{
   const f=e.target;
@@ -1055,12 +1067,17 @@ $("#out").addEventListener("submit",async e=>{
       if(!(pay>0))throw {message:"vpiši izplačilo"};
       const d={placed:$("#bDate").value,settled:stv==="odprta"?null:$("#bDate").value,sport:$("#bSport").value,kind:$("#bKind").value,market:$("#bMkt").value,desc:$("#bDesc").value.trim(),odds,stake,status:stv,live:$("#bLive").checked,created:Date.now()};
       d.pay=pay;d.ret=null;
+      const mOf=id=>{const m=id&&MIDX[id];return m?{matchId:m.id,match:`${m.home} – ${m.away}`,league:m.league,mts:m.ts}:null};
+      if(d.kind==="posamična"){const mm=mOf($("#bMatch").value);
+        if(mm){Object.assign(d,mm);d.desc=d.desc?`${d.desc} · ${mm.match}`:mm.match}
+        if(!d.desc)throw {message:"izberi tekmo ali vpiši stavo"}}
       if(d.kind!=="posamična"){
-        const legs=[...document.querySelectorAll("#bLegList .leg")].map(r=>({sport:r.querySelector(".lSport").value,sel:r.querySelector(".lSel").value.trim(),odds:+r.querySelector(".lOdds").value||null,res:null})).filter(l=>l.sel);
+        const legs=[...document.querySelectorAll("#bLegList .leg")].map(r=>{const mm=mOf(r.querySelector(".lMatch").value);const l={sport:r.querySelector(".lSport").value,sel:r.querySelector(".lSel").value.trim(),odds:+r.querySelector(".lOdds").value||null,res:null};
+          if(mm){Object.assign(l,mm);if(!l.sel)l.sel=mm.match}return l}).filter(l=>l.sel);
         if(legs.length<2)throw {message:"vpiši vsaj dve izbiri"};
         if(legs.some(l=>!l.odds))throw {message:"vpiši kvoto za vsako izbiro"};
         d.legs=legs;const ss=[...new Set(legs.map(l=>l.sport))];d.sport=ss.length===1?ss[0]:"Mešano";
-        if(!d.desc)d.desc=legs.map(l=>l.sel).join(" + ");
+        if(!d.desc)d.desc=legs.map(l=>l.match&&l.sel!==l.match?`${l.sel} (${l.match})`:l.sel).join(" + ");
       }
       await DBW.collection("mybets").add(d);
     }else{
