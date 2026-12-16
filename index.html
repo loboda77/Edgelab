@@ -13,54 +13,104 @@
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:dark}body{margin:0;font-family:system-ui,sans-serif;font-size:14px}img{max-width:100%}[hidden]{display:none!important}</style>
 </head><body>
 <script>
-window.EDGE_PWA=true;window.EDGE_UNLOCKED=false;
+window.EDGE_PWA=true;window.EDGE_UNLOCKED=false;window.EDGE_CANWRITE=false;
 (function(){
   const J=p=>fetch(p,{cache:"no-cache"}).then(r=>r.ok?r.json():null).catch(()=>null);
   const PATH=p=>p==="meta/info"?"data/meta.json":p==="tips/pickswise"?"data/tips.json":p.startsWith("chunks/")?"data/chunks/"+p.slice(7)+".json":null;
-  const VL={mybets:[],bank:[]},LS={mybets:[],bank:[]};
-  const fire=c=>LS[c].forEach(f=>f({docs:VL[c].map((d,i)=>({id:d._id||String(i),data:()=>d}))}));
-  const ro=()=>Promise.reject({code:"read_only",message:"v aplikaciji na telefonu je samo ogled"});
-  const db={
-    doc:p=>({onSnapshot:(f,e)=>{const u=PATH(p);if(!u){setTimeout(()=>f({exists:false,data:()=>null}),0);return()=>{}}
-        J(u).then(d=>f({exists:!!d,data:()=>d}));return()=>{}},set:ro,update:ro,delete:ro}),
-    collection:c=>({onSnapshot:(f,e)=>{
-        if(c==="picks")J("data/picks.json").then(a=>f({docs:(a||[]).map(d=>({id:d.day,data:()=>d}))}));
-        else if(LS[c]){LS[c].push(f);setTimeout(()=>fire(c),0)}else setTimeout(()=>f({docs:[]}),0);return()=>{}},add:ro})};
-  window.claude={use:async n=>n==="db"?db:null};
-  // ---- vault (personal data, password protected)
+  const VL={mybets:[],bank:[]},LS={mybets:[],bank:[]};let ST={mybets:{},bank:{}};
+  const fire=c=>LS[c].forEach(f=>f({docs:VL[c].map(d=>({id:d._id,data:()=>d}))}));
+  const ro=()=>Promise.reject({code:"read_only",message:"za vnos poveži GitHub ključ"});
+  // ---- personal data: data/vault.json = password-wrapped private key + a log of records, each encrypted to the public key
+  const REPO="loboda77/Edgelab",VPATH="data/vault.json",KEY="edgelab_pk8",TK="edgelab_gh";
   const ub=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)),b64=u=>btoa(String.fromCharCode(...new Uint8Array(u)));
-  const KEY="edgelab_pk8";let VAULT=null,vaultTried=false;
-  const loadVault=async()=>{if(!vaultTried){vaultTried=true;VAULT=await J("data/vault.json")}return VAULT};
-  async function open(pk8){
-    const C=crypto.subtle,V=await loadVault();
-    const priv=await C.importKey("pkcs8",pk8,{name:"ECDH",namedCurve:"P-256"},false,["deriveBits"]);
-    const epk=await C.importKey("jwk",Object.assign({ext:true},V.epk),{name:"ECDH",namedCurve:"P-256"},false,[]);
-    const bits=await C.deriveBits({name:"ECDH",public:epk},priv,256);
+  const ubu=s=>ub(s.replace(/-/g,"+").replace(/_/g,"/")+"===".slice((s.length+3)%4)),eb=u=>b64(u).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+  let TOKEN=null;try{TOKEN=localStorage.getItem(TK)}catch(_){}
+  let VAULT=null,VSHA=null,PRIV=null;const C=crypto.subtle;
+  const gh=(path,opt)=>fetch("https://api.github.com/repos/"+REPO+"/contents/"+path+((opt&&opt.method)?"":"?ref=main&t="+Date.now()),Object.assign({cache:"no-store"},opt||{},{headers:{"Authorization":"Bearer "+TOKEN,"Accept":"application/vnd.github+json"}}));
+  async function loadVault(force){
+    if(VAULT&&!force)return VAULT;
+    if(TOKEN){try{const r=await gh(VPATH);if(r.ok){const j=await r.json();VSHA=j.sha;VAULT=JSON.parse(new TextDecoder().decode(ub(j.content.replace(/\s/g,""))));return VAULT}}catch(_){}}
+    VAULT=await J(VPATH);return VAULT}
+  async function aesFor(pubJwk,priv){
+    const pub=await C.importKey("jwk",{kty:"EC",crv:"P-256",x:pubJwk.x,y:pubJwk.y,ext:true},{name:"ECDH",namedCurve:"P-256"},false,[]);
+    const bits=await C.deriveBits({name:"ECDH",public:pub},priv,256);
     const hk=await C.importKey("raw",bits,"HKDF",false,["deriveKey"]);
-    const ak=await C.deriveKey({name:"HKDF",hash:"SHA-256",salt:new Uint8Array(32),info:new TextEncoder().encode("edgelab-v1")},hk,{name:"AES-GCM",length:256},false,["decrypt"]);
-    const pt=await C.decrypt({name:"AES-GCM",iv:ub(V.iv)},ak,ub(V.ct));
-    const d=JSON.parse(new TextDecoder().decode(pt));
-    VL.mybets=d.mybets||[];VL.bank=d.bank||[];window.EDGE_UNLOCKED=true;fire("mybets");fire("bank");
-    dispatchEvent(new HashChangeEvent("hashchange"));
+    return C.deriveKey({name:"HKDF",hash:"SHA-256",salt:new Uint8Array(32),info:new TextEncoder().encode("edgelab-v1")},hk,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+  }
+  async function dec(rec){const k=await aesFor(rec.epk,PRIV);return JSON.parse(new TextDecoder().decode(await C.decrypt({name:"AES-GCM",iv:ub(rec.iv)},k,ub(rec.ct))))}
+  async function enc(obj){
+    const e=await C.generateKey({name:"ECDH",namedCurve:"P-256"},true,["deriveBits"]);
+    const k=await aesFor(VAULT.pub,e.privateKey);const iv=crypto.getRandomValues(new Uint8Array(12));
+    const ct=await C.encrypt({name:"AES-GCM",iv},k,new TextEncoder().encode(JSON.stringify(obj)));
+    const j=await C.exportKey("jwk",e.publicKey);return {epk:{x:j.x,y:j.y},iv:b64(iv),ct:b64(ct)};
+  }
+  async function replay(){
+    const S={mybets:{},bank:{}};
+    if(VAULT.v===1&&VAULT.ct){const d=await dec(VAULT);(d.mybets||[]).forEach(x=>S.mybets[x._id]=x);(d.bank||[]).forEach(x=>S.bank[x._id]=x)}
+    for(const r of (VAULT.recs||[])){let p;try{p=await dec(r)}catch(_){continue}
+      if(!S[p.c])continue;if(p.op==="set")S[p.c][p.id]=Object.assign({},p.d,{_id:p.id});else if(p.op==="del")delete S[p.c][p.id]}
+    ST=S;VL.mybets=Object.values(S.mybets);VL.bank=Object.values(S.bank);fire("mybets");fire("bank");
+  }
+  const rerender=()=>dispatchEvent(new HashChangeEvent("hashchange"));
+  async function open(pk8){
+    PRIV=await C.importKey("pkcs8",pk8,{name:"ECDH",namedCurve:"P-256"},false,["deriveBits"]);
+    await loadVault();await replay();window.EDGE_UNLOCKED=true;window.EDGE_CANWRITE=!!(TOKEN&&VAULT&&VAULT.v===2&&VAULT.pub);rerender();
   }
   async function unlockPw(pw){
-    const C=crypto.subtle,V=await loadVault();
+    const V=await loadVault();
     const base=await C.importKey("raw",new TextEncoder().encode(pw),"PBKDF2",false,["deriveKey"]);
     const k=await C.deriveKey({name:"PBKDF2",salt:ub(V.salt),iterations:V.iter,hash:"SHA-256"},base,{name:"AES-GCM",length:256},false,["decrypt"]);
-    const pk8=await C.decrypt({name:"AES-GCM",iv:ub(V.ivPriv)},k,ub(V.encPriv));
-    return pk8;
+    return C.decrypt({name:"AES-GCM",iv:ub(V.ivPriv)},k,ub(V.encPriv));
   }
-  window.EDGE_LOCKVIEW=()=>`<section class="hero-stavi"><h2>Uspešnost</h2><p>Tvoje stave, pologi in dvigi so šifrirani. Za ogled vpiši geslo, ki si ga nastavil v Claudovi različici aplikacije.</p></section>
+  async function save(ops){
+    if(!window.EDGE_CANWRITE)throw {message:"za vnos poveži GitHub ključ"};
+    const recs=[];for(const o of ops)recs.push(await enc(Object.assign({t:Date.now()},o)));
+    for(let a=0;a<3;a++){
+      await loadVault(true);
+      const nv=Object.assign({},VAULT,{recs:[...(VAULT.recs||[]),...recs],updated:Math.floor(Date.now()/1000)});
+      const body=JSON.stringify({message:"Uspešnost: vnos s telefona",branch:"main",sha:VSHA,content:btoa(unescape(encodeURIComponent(JSON.stringify(nv))))});
+      const r=await gh(VPATH,{method:"PUT",body});
+      if(r.ok){const j=await r.json();VSHA=j.content.sha;VAULT=nv;await replay();return}
+      if(r.status===401||r.status===403)throw {message:"GitHub ključ ne velja ali nima dovoljenja za pisanje"};
+      if(r.status!==409&&r.status!==422)throw {message:"GitHub napaka "+r.status};
+    }
+    throw {message:"shranjevanje ni uspelo, poskusi znova"};
+  }
+  const newId=()=>"p"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  const pcoll=c=>c==="mybets"||c==="bank";
+  const db={
+    doc:p=>{const [c,id]=p.split("/");
+      if(pcoll(c))return {onSnapshot:(f)=>{setTimeout(()=>f({exists:!!ST[c][id],data:()=>ST[c][id]}),0);return()=>{}},
+        set:d=>save([{op:"set",c,id,d}]),update:d=>{const cur=Object.assign({},ST[c][id]||{});delete cur._id;return save([{op:"set",c,id,d:Object.assign(cur,d)}])},delete:()=>save([{op:"del",c,id}])};
+      return {onSnapshot:(f,e)=>{const u=PATH(p);if(!u){setTimeout(()=>f({exists:false,data:()=>null}),0);return()=>{}}
+        J(u).then(d=>f({exists:!!d,data:()=>d}));return()=>{}},set:ro,update:ro,delete:ro}},
+    collection:c=>({onSnapshot:(f,e)=>{
+        if(c==="picks")J("data/picks.json").then(a=>f({docs:(a||[]).map(d=>({id:d.day,data:()=>d}))}));
+        else if(LS[c]){LS[c].push(f);setTimeout(()=>fire(c),0)}else setTimeout(()=>f({docs:[]}),0);return()=>{}},
+      add:async d=>{if(!pcoll(c))return ro();const id=newId();await save([{op:"set",c,id,d}]);return {id}}})};
+  window.claude={use:async n=>n==="db"?db:null};
+  window.EDGE_LOCKVIEW=()=>`<section class="hero-stavi"><h2>Uspešnost</h2><p>Tvoje stave, pologi in dvigi so šifrirani. Odkleni jih z geslom, ki si ga nastavil.</p></section>
    <form id="fUnlock" class="frm" style="max-width:420px"><label>Geslo<input id="ulPw" type="password" autocomplete="current-password" required></label>
    <label class="chk"><input id="ulRem" type="checkbox" checked> Zapomni si na tem telefonu</label>
    <div class="frow"><button type="submit" class="btn">Odkleni</button><span class="fmsg" id="ulMsg" role="status"></span></div></form>`;
-  document.addEventListener("submit",async e=>{if(e.target.id!=="fUnlock")return;e.preventDefault();
-    const m=document.getElementById("ulMsg");m.textContent="Odklepam…";
-    try{const V=await loadVault();if(!V){m.textContent="Šifrirani podatki še niso na voljo. Nastavi geslo v Claudovi različici in počakaj na jutranjo posodobitev.";return}
-      const pk8=await unlockPw(document.getElementById("ulPw").value);
-      if(document.getElementById("ulRem").checked){try{localStorage.setItem(KEY,b64(pk8))}catch(_){}}
-      await open(pk8);
-    }catch(err){m.textContent="Napačno geslo."}});
+  window.EDGE_TOKENVIEW=()=>`<details class="addf" open><summary>Vnos stav na telefonu: poveži GitHub ključ</summary><form id="fTok" class="frm" style="margin-top:8px;max-width:520px">
+   <p class="note" style="margin:0">Za shranjevanje vnosov potrebuje aplikacija ključ (token), ki sme pisati samo v repozitorij Edgelab. Ostane samo na tem telefonu.</p>
+   <label>GitHub ključ<input id="ghTok" type="password" autocomplete="off" required placeholder="github_pat_…"></label>
+   <div class="frow"><button type="submit" class="btn">Shrani ključ</button><span class="fmsg" id="tkMsg" role="status"></span></div></form></details>`;
+  document.addEventListener("submit",async e=>{
+    if(e.target.id==="fUnlock"){e.preventDefault();const m=document.getElementById("ulMsg");m.textContent="Odklepam…";
+      try{const V=await loadVault();if(!V){m.textContent="Šifrirani podatki še niso na voljo.";return}
+        const pk8=await unlockPw(document.getElementById("ulPw").value);
+        if(document.getElementById("ulRem").checked){try{localStorage.setItem(KEY,b64(pk8))}catch(_){}}
+        await open(pk8);
+      }catch(err){m.textContent="Napačno geslo."}}
+    if(e.target.id==="fTok"){e.preventDefault();const m=document.getElementById("tkMsg");m.textContent="Preverjam…";
+      TOKEN=document.getElementById("ghTok").value.trim();
+      try{const r=await gh(VPATH);if(!r.ok)throw 0;try{localStorage.setItem(TK,TOKEN)}catch(_){}
+        await loadVault(true);await replay();window.EDGE_CANWRITE=!!(VAULT&&VAULT.v===2&&VAULT.pub);m.textContent="Ključ deluje.";rerender();
+      }catch(_){TOKEN=null;m.textContent="Ključ ne deluje. Preveri, da ima dostop do repozitorija Edgelab (Contents: Read and write)."}}
+  });
+  window.EDGE_FORGETTOKEN=()=>{try{localStorage.removeItem(TK)}catch(_){}location.reload()};
   window.EDGE_LOCK=()=>{try{localStorage.removeItem(KEY)}catch(_){}location.reload()};
   (async()=>{let s=null;try{s=localStorage.getItem(KEY)}catch(_){}if(!s)return;try{if(await loadVault())await open(ub(s))}catch(_){try{localStorage.removeItem(KEY)}catch(__){}}})();
 })();
@@ -678,6 +728,7 @@ const STAT={"odprta":"n","dobljena":"p","izgubljena":"neg","vrnjena":"n","cash o
 function betRet(b){if(b.status==="dobljena")return b.ret!=null?+b.ret:+(b.stake*b.odds).toFixed(2);if(b.status==="izgubljena")return 0;if(b.status==="vrnjena")return +b.stake;if(b.status==="cash out")return +(b.ret||0);return null}
 function todayISO(){return fmtKey.format(new Date())}
 function renderMoje(){
+  if(!window.EDGE_PWA)return `<section class="hero-stavi"><h2>Uspešnost</h2><p>Tvoje stave, pologi in dvigi se vodijo v aplikaciji EdgeLab na telefonu. Tam jih vnašaš, tam se računata plus/minus in graf. Šifrirani so z geslom, zato jih Claudova različica ne prikazuje.</p></section><div class="frow"><a class="btn" href="https://loboda77.github.io/Edgelab/#moje" target="_blank" rel="noopener">Odpri Uspešnost v aplikaciji</a></div>${VAULT?"":`<div class="note">Geslo za aplikacijo še ni nastavljeno.</div>`}`;
   if(window.EDGE_PWA&&!window.EDGE_UNLOCKED)return window.EDGE_LOCKVIEW();
   if(!DBW)return '<div class="empty">Podatkovna baza ni dostopna v tem pogledu.</div>';
   if(MYERR&&!MYLOADED)return `<div class="empty">Tvojih stav ni mogoče prebrati (${esc(MYERR)}). Odpri aplikacijo kot lastnik.</div>`;
@@ -702,8 +753,9 @@ function renderMoje(){
   // forms
   const sp=["Nogomet","Košarka","Ameriški nogomet","Hokej","Tenis","Pikado","MMA","Rokomet","Baseball","Drugo"];
   const opt=(a,v)=>a.map(x=>`<option${x===v?" selected":""}>${esc(x)}</option>`).join("");
-  if(window.EDGE_PWA)h+=`<div class="frow"><a class="btn" href="https://claude.ai/artifact/JBhw12xzBQrkXVSRRGTZx2#moje" target="_blank" rel="noopener">+ Dodaj stavo, polog ali dvig</a><span class="fmsg">Odpre Claude. Nove stave se tukaj pokažejo naslednje jutro.</span></div>`;
-  if(!window.EDGE_PWA)h+=`<details class="addf"${FORMOPEN?" open":""}><summary>Dodaj stavo, polog ali dvig</summary><section class="forms"><form id="fBet" class="frm"><h4>Dodaj stavo</h4>
+  const CANW=!window.EDGE_PWA||window.EDGE_CANWRITE;
+  if(window.EDGE_PWA&&!window.EDGE_CANWRITE)h+=window.EDGE_TOKENVIEW();
+  if(CANW)h+=`<details class="addf"${FORMOPEN?" open":""}><summary>Dodaj stavo, polog ali dvig</summary><section class="forms"><form id="fBet" class="frm"><h4>Dodaj stavo</h4>
     <div class="fg"><label>Datum<input id="bDate" type="date" value="${todayISO()}" required></label><label>Šport<select id="bSport">${opt(sp,"Nogomet")}</select></label><label>Vrsta<select id="bKind">${opt(KINDS,"posamična")}</select></label><label>Trg<select id="bMkt">${opt(MKTS,"Over/Under")}</select></label></div>
     <label class="wide">Stava in tekma<input id="bDesc" type="text" placeholder="npr. Over 213.5 · Pacers – Knicks" required maxlength="200"></label>
     <div class="fg"><label>Kvota<input id="bOdds" type="number" step="0.01" min="1.01" placeholder="1.90" required></label><label>Vložek €<input id="bStake" type="number" step="0.01" min="0.01" placeholder="20" required></label><label>Izid<select id="bStat">${opt(["odprta","dobljena","izgubljena","vrnjena","cash out"],"odprta")}</select></label><label>Izplačilo € <small>(cash out)</small><input id="bRet" type="number" step="0.01" min="0" placeholder="samo pri cash out"></label></div>
@@ -711,13 +763,14 @@ function renderMoje(){
     <div class="frow"><button type="submit" class="btn">Shrani stavo</button><span class="fmsg" id="bMsg" role="status"></span></div></form>
   <form id="fBank" class="frm"><h4>Polog ali dvig</h4><div class="fg"><label>Datum<input id="kDate" type="date" value="${todayISO()}" required></label><label>Vrsta<select id="kType">${opt(["polog","dvig"],"polog")}</select></label><label>Znesek €<input id="kAmt" type="number" step="0.01" min="0.01" required placeholder="50"></label></div><div class="frow"><button type="submit" class="btn">Shrani</button><span class="fmsg" id="kMsg" role="status"></span></div>
   ${BANK.length?`<div class="tbl"><table><tbody>${[...BANK].sort((a,b)=>b.date.localeCompare(a.date)).map(x=>`<tr><td>${esc(x.date)}</td><td>${esc(x.type)}</td><td class="num ${x.type==="polog"?"pos":"neg"}">${x.type==="polog"?"+":"−"}${eur(+x.amount)}</td><td><button type="button" class="lnk" data-delbank="${esc(x._id)}">Izbriši</button></td></tr>`).join("")}</tbody></table></div>`:""}</form></section></details>`;
+  if(window.EDGE_PWA&&window.EDGE_CANWRITE)h+=`<div class="note"><button type="button" class="lnk" onclick="EDGE_FORGETTOKEN()">Odstrani GitHub ključ s tega telefona</button> · <button type="button" class="lnk" onclick="EDGE_LOCK()">Zakleni</button></div>`;
   // bets by day
-  if(!MYB.length)h+=`<div class="empty">${window.EDGE_PWA?"Še ni vnesenih stav. Stave vnašaš v Claudovi različici aplikacije.":"Še ni vnesenih stav. Dodaj prvo zgoraj ali mi stavo napiši v klepet."}</div>`;
+  if(!MYB.length)h+=`<div class="empty">${"Še ni vnesenih stav. Dodaj prvo zgoraj ali mi stavo napiši v klepet."}</div>`;
   else{
     const g={};MYB.forEach(b=>{(g[b.placed]=g[b.placed]||[]).push(b)});
     h+=Object.keys(g).sort().reverse().map(d=>{const arr=g[d].sort((a,b)=>(a.created||0)-(b.created||0));const p=arr.reduce((a,b)=>a+(betRet(b)==null?0:betRet(b)-b.stake),0);
       return `<section class="sport"><h2>${esc(fmtDay.format(new Date(d+"T12:00:00")))}<small class="${p>=0?"pos":"neg"}">${sgnEur(p)} · ${arr.length} stav</small></h2><div class="tbl"><table><thead><tr><th>Stava</th><th>Vrsta</th><th>Kvota</th><th>Vložek</th><th>Izplačilo</th><th>Izid</th><th></th></tr></thead><tbody>${arr.map(b=>{const r=betRet(b);
-        return `<tr><td><b>${esc(b.desc)}</b>${b.legs&&b.legs.length?`<span class="src">${b.legs.map(l=>esc((l.res==="won"?"✓ ":l.res==="lost"?"✗ ":"")+l.sel+(l.odds?" @"+l.odds:""))).join(" · ")}</span>`:""}<span class="src">${esc(b.sport||"")} · ${esc(b.market||"")}${b.live?" · v živo":""}</span></td><td>${esc(b.kind||"")}</td><td class="num">${odd(b.odds)}</td><td class="num">${eur(+b.stake)}</td><td class="num">${r==null?"–":eur(r)}</td><td>${b.status==="odprta"&&!window.EDGE_PWA?`<span class="setb"><button type="button" class="lnk" data-set="${esc(b._id)}" data-to="dobljena">dobljena</button> <button type="button" class="lnk" data-set="${esc(b._id)}" data-to="izgubljena">izgubljena</button></span>`:`<span class="edge ${STAT[b.status]||"n"}">${esc(b.status)}</span>`}</td><td>${window.EDGE_PWA?"":`<button type="button" class="lnk" data-delbet="${esc(b._id)}" aria-label="Izbriši stavo">Izbriši</button>`}</td></tr>`}).join("")}</tbody></table></div></section>`}).join("");
+        return `<tr><td><b>${esc(b.desc)}</b>${b.legs&&b.legs.length?`<span class="src">${b.legs.map(l=>esc((l.res==="won"?"✓ ":l.res==="lost"?"✗ ":"")+l.sel+(l.odds?" @"+l.odds:""))).join(" · ")}</span>`:""}<span class="src">${esc(b.sport||"")} · ${esc(b.market||"")}${b.live?" · v živo":""}</span></td><td>${esc(b.kind||"")}</td><td class="num">${odd(b.odds)}</td><td class="num">${eur(+b.stake)}</td><td class="num">${r==null?"–":eur(r)}</td><td>${b.status==="odprta"&&CANW?`<span class="setb"><button type="button" class="lnk" data-set="${esc(b._id)}" data-to="dobljena">dobljena</button> <button type="button" class="lnk" data-set="${esc(b._id)}" data-to="izgubljena">izgubljena</button></span>`:`<span class="edge ${STAT[b.status]||"n"}">${esc(b.status)}</span>`}</td><td>${CANW?`<button type="button" class="lnk" data-delbet="${esc(b._id)}" aria-label="Izbriši stavo">Izbriši</button>`:""}</td></tr>`}).join("")}</tbody></table></div></section>`}).join("");
   }
   if(!window.EDGE_PWA)h+=`<details class="addf"><summary>Geslo za aplikacijo na telefonu</summary><form id="fPass" class="frm" style="margin-top:8px"><p class="note" style="margin:0">${VAULT?`Geslo je nastavljeno (${esc(fmtFull.format(new Date(VAULT.created)))}). Nova nastavitev zamenja staro geslo.`:"Geslo še ni nastavljeno."} V aplikaciji na telefonu (GitHub) so tvoje stave šifrirane in se odklenejo s tem geslom. Geslo ostane samo na tej napravi; če ga pozabiš, nastavi novo.</p><div class="fg"><label>Geslo (vsaj 10 znakov)<input id="pw1" type="password" minlength="10" autocomplete="new-password" required></label><label>Ponovi geslo<input id="pw2" type="password" minlength="10" autocomplete="new-password" required></label></div><div class="frow"><button type="submit" class="btn">Nastavi geslo</button><span class="fmsg" id="pMsg" role="status"></span></div></form></details>`;
   return h;
