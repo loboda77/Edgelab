@@ -867,7 +867,7 @@ function renderMoje(){
   const CANW=!window.EDGE_PWA||window.EDGE_CANWRITE;
   if(window.EDGE_PWA&&!window.EDGE_CANWRITE)h+=window.EDGE_TOKENVIEW();
   if(CANW)h+=`<details class="addf"${FORMOPEN?" open":""}><summary>Dodaj stavo, polog ali dvig</summary><section class="forms"><form id="fBet" class="frm"><h4>Dodaj stavo</h4>
-    <div class="fg"><label>Datum<input id="bDate" type="date" value="${todayISO()}" required></label><label>Šport<select id="bSport">${opt(sp,"Nogomet")}</select></label><label>Vrsta<select id="bKind">${opt(KINDS,"posamična")}</select></label><label id="bMktL"><span>Trg</span><select id="bMkt">${opt(MKTS,"Over/Under")}</select></label></div>
+    <div class="fg"><label>Dan stave <small>(šteje se v dnevni plus/minus)</small><input id="bDate" type="date" value="${todayISO()}" required></label><label>Šport<select id="bSport">${opt(sp,"Nogomet")}</select></label><label>Vrsta<select id="bKind">${opt(KINDS,"posamična")}</select></label><label id="bMktL"><span>Trg</span><select id="bMkt">${opt(MKTS,"Over/Under")}</select></label></div>
     <div id="bLegs" class="legs" hidden><h5>Izbire na listku</h5><div id="bLegList">${legRow()}${legRow()}</div><button type="button" class="lnk" id="bAddLeg">+ dodaj izbiro</button><p class="note" style="margin:0">Za vsako izbiro izberi šport in vpiši kvoto. Skupna kvota se izračuna sama.</p></div>
     <label class="wide" id="bMatchL">Tekma<select id="bMatch" class="mSel">${matchOpts("Nogomet")}</select></label>
     <label class="wide"><span id="bDescL">Stava</span><input id="bDesc" type="text" placeholder="npr. Over 2.5 ali Arsenal zmaga (tekmo izberi zgoraj)" maxlength="200"></label>
@@ -1047,6 +1047,12 @@ function legsOdds(){const o=$("#bOdds");if(!o||o.dataset.man)return;const v=[...
   o.value=v.length>=2?v.reduce((a,x)=>a*x,1).toFixed(2):"";o.dispatchEvent(new Event("input",{bubbles:true}))}
 $("#out").addEventListener("change",e=>{if(e.target.id!=="bKind")return;const c=e.target.value!=="posamična";$("#bLegs").hidden=!c;$("#bSport").closest("label").hidden=c;
   $("#bMatchL").hidden=c;$("#bMktL").hidden=c;$("#bLiveL").hidden=c;$("#bDescL").textContent=c?"Opis listka (neobvezno)":"Stava";$("#bDesc").placeholder=c?"npr. Sobotna trojna":"npr. Over 2.5 ali Arsenal zmaga (tekmo izberi zgoraj)"});
+$("#out").addEventListener("change",e=>{const t=e.target,bd=$("#bDate");if(!bd)return;
+  if(t.id==="bDate"){bd.dataset.man="1";return}
+  if(bd.dataset.man||!(t.id==="bMatch"||t.classList.contains("lMatch")))return;
+  // the bet's day follows the chosen match (for a combo: the last match on the ticket), unless the date was set by hand
+  const ids=($("#bKind").value==="posamična"?[$("#bMatch").value]:[...document.querySelectorAll("#bLegList .lMatch")].map(x=>x.value)).filter(Boolean);
+  const ts=ids.map(id=>MIDX[id]&&MIDX[id].ts).filter(Boolean);if(ts.length)bd.value=fmtKey.format(new Date(Math.max(...ts)*1000))});
 $("#out").addEventListener("change",e=>{const t=e.target;if(t.id==="bSport")fillMatch($("#bMatch"),t.value);else if(t.classList.contains("lSport"))fillMatch(t.closest(".leg").querySelector(".lMatch"),t.value)});
 $("#out").addEventListener("click",e=>{const t=e.target.closest("button");if(!t)return;
   if(t.dataset.calm){CALM=t.dataset.calm;render();return}
