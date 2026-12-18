@@ -134,6 +134,7 @@ window.EDGE_PWA=true;window.EDGE_UNLOCKED=false;window.EDGE_CANWRITE=false;
   (async()=>{let s=null;try{s=localStorage.getItem(KEY)}catch(_){}if(!s)return;try{if(await loadVault())await open(ub(s))}catch(_){try{localStorage.removeItem(KEY)}catch(__){}}})();
 })();
 </script>
+
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,500..800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500;600&display=swap">
@@ -1165,6 +1166,7 @@ let timer=setTimeout(()=>{if(!M.length)$("#upd").textContent="Podatkov še ni mo
 })();
 })();
 </script>
+
 
 <script>if("serviceWorker" in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));</script>
 </body></html>
