@@ -64,13 +64,22 @@ window.EDGE_PWA=true;window.EDGE_UNLOCKED=false;window.EDGE_CANWRITE=false;
     PRIV=await C.importKey("pkcs8",pk8,{name:"ECDH",namedCurve:"P-256"},false,["deriveBits"]);
     await loadVault();await replay();window.EDGE_UNLOCKED=true;window.EDGE_CANWRITE=!!(TOKEN&&VAULT&&VAULT.v===2&&VAULT.pub);rerender();
     if(window.EDGE_CANWRITE){let w="ok";try{w=await probeWrite()}catch(_){}
-      if(w!=="ok"){TOKEN=null;try{localStorage.removeItem(TK)}catch(_){}window.EDGE_CANWRITE=false;window.EDGE_TOKMSG=TOKMSG[w];rerender()}else await moveTo1612()}
+      if(w!=="ok"){TOKEN=null;try{localStorage.removeItem(TK)}catch(_){}window.EDGE_CANWRITE=false;window.EDGE_TOKMSG=TOKMSG[w];rerender()}else{await moveTo1612();await adj1219()}}
   }
   // one-off: every bet entered before 17. 12. 00:25 belongs to Wednesday 16. 12. (idempotent, one commit)
   async function moveTo1612(){
     const D="2026-12-16",CUT=Date.UTC(2026,11,16,23,25);
     const ops=Object.values(ST.mybets).filter(b=>(b.created||0)<CUT&&(b.placed!==D||(b.settled&&b.settled!==D))).map(b=>{const d=Object.assign({},b,{placed:D});delete d._id;if(d.settled)d.settled=D;return {op:"set",c:"mybets",id:b._id,d}});
     if(ops.length){try{await save(ops)}catch(_){}}
+  }
+  // one-off: the user asked on 19. 12. that the account balance be set to 206,20 € -> one correction entry "popravek" (written once)
+  async function adj1219(){
+    if(ST.bank.adj20261219)return;
+    const R=b=>b.status==="dobljena"?(b.ret!=null?+b.ret:b.pay!=null?+b.pay:+b.stake*b.odds):b.status==="izgubljena"?0:b.status==="vrnjena"?+b.stake:b.status==="cash out"?+(b.ret||0):null;
+    let bal=0;Object.values(ST.bank).forEach(x=>{bal+=x.type==="polog"?+x.amount:x.type==="dvig"?-x.amount:x.type==="popravek"?+x.amount:0});
+    Object.values(ST.mybets).forEach(b=>{const r=R(b);bal+=r==null?-b.stake:r-b.stake});
+    const df=+(206.20-bal).toFixed(2);if(Math.abs(df)<0.01)return;
+    try{await save([{op:"set",c:"bank",id:"adj20261219",d:{date:"2026-12-19",type:"popravek",amount:df,created:Date.now()}}])}catch(_){}
   }
   async function unlockPw(pw){
     const V=await loadVault();
@@ -126,7 +135,7 @@ window.EDGE_PWA=true;window.EDGE_UNLOCKED=false;window.EDGE_CANWRITE=false;
       try{const r=await gh(VPATH);if(r.status===401)throw "bad";if(!r.ok)throw "ro";
         m.textContent="Preverjam dovoljenje za pisanje…";const w=await probeWrite();if(w!=="ok")throw w;
         try{localStorage.setItem(TK,TOKEN)}catch(_){}window.EDGE_TOKMSG="";
-        await loadVault(true);await replay();window.EDGE_CANWRITE=!!(VAULT&&VAULT.v===2&&VAULT.pub);m.textContent="Ključ deluje in sme pisati.";rerender();if(window.EDGE_CANWRITE&&PRIV)await moveTo1612();
+        await loadVault(true);await replay();window.EDGE_CANWRITE=!!(VAULT&&VAULT.v===2&&VAULT.pub);m.textContent="Ključ deluje in sme pisati.";rerender();if(window.EDGE_CANWRITE&&PRIV){await moveTo1612();await adj1219()}
       }catch(w){TOKEN=null;m.textContent=TOKMSG[w]||"Ključa ni bilo mogoče preveriti. Preveri povezavo in poskusi znova."}}
   });
   window.EDGE_FORGETTOKEN=()=>{try{localStorage.removeItem(TK)}catch(_){}location.reload()};
@@ -134,7 +143,6 @@ window.EDGE_PWA=true;window.EDGE_UNLOCKED=false;window.EDGE_CANWRITE=false;
   (async()=>{let s=null;try{s=localStorage.getItem(KEY)}catch(_){}if(!s)return;try{if(await loadVault())await open(ub(s))}catch(_){try{localStorage.removeItem(KEY)}catch(__){}}})();
 })();
 </script>
-
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,500..800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500;600&display=swap">
@@ -784,7 +792,7 @@ function renderRazlike(){
   return h+"</section>";
 }
 let PICKS=[],PW=null;
-let VAULT=null,FORMOPEN=false,DBW=null,MYB=[],BANK=[],MYLOADED=false,MYERR=null,needR=false;
+let CURBAL=0,VAULT=null,FORMOPEN=false,DBW=null,MYB=[],BANK=[],MYLOADED=false,MYERR=null,needR=false;
 const eur=v=>(v<0?"−":"")+Math.abs(v).toFixed(2).replace(".",",")+"\u00a0€";
 const sgnEur=v=>(v>0?"+":"")+eur(v);
 const KINDS=["posamična","dvojna","trojna","bet builder","sistem"];
@@ -845,7 +853,8 @@ function renderMoje(){
   const prof=done.reduce((a,b)=>a+betRet(b)-b.stake,0),stk=done.reduce((a,b)=>a+ +b.stake,0);
   const dep=BANK.filter(x=>x.type==="polog").reduce((a,x)=>a+ +x.amount,0),wd=BANK.filter(x=>x.type==="dvig").reduce((a,x)=>a+ +x.amount,0);
   const openStk=open.reduce((a,b)=>a+ +b.stake,0);
-  const bal=dep-wd+prof-openStk;
+  const adj=BANK.filter(x=>x.type==="popravek").reduce((a,x)=>a+ +x.amount,0);
+  const bal=dep-wd+adj+prof-openStk;CURBAL=bal;
   const won=done.filter(b=>b.status==="dobljena").length,lost=done.filter(b=>b.status==="izgubljena").length,openPay=open.reduce((a,b)=>a+betPay(b),0);
   let h=`<section class="hero-stavi"><h2>Uspešnost</h2><p>Tvoje stave na bet365, pologi in dvigi. Dobiček se šteje na dan stave (datum, ki ga vpišeš), tudi če jo označiš šele naslednji dan.</p></section>`;
   h+=`<div class="sumgrid"><div><span>Stanje na računu (izračunano)</span><b>${eur(bal)}</b></div><div><span>Dobiček skupaj</span><b class="${prof>=0?"pos":"neg"}">${sgnEur(prof)}</b></div><div><span>ROI</span><b class="${prof>=0?"pos":"neg"}">${stk?(prof>=0?"+":"")+(100*prof/stk).toFixed(1)+" %":"–"}</b></div><div><span>Zadetost</span><b>${won+lost?Math.round(100*won/(won+lost))+" %":"–"}</b><small class="note">${won} zadetih · ${lost} nezadetih</small></div><div><span>Pologi / dvigi</span><b>${eur(dep)} / ${eur(wd)}</b></div><div><span>Odprte stave</span><b>${open.length} · ${eur(openStk)}</b>${open.length?`<small class="note">možno izplačilo ${eur(openPay)}</small>`:""}</div></div>`;
@@ -877,7 +886,7 @@ function renderMoje(){
     <label class="chk" id="bLiveL"><input id="bLive" type="checkbox"> Stava v živo</label>
     <div class="frow"><button type="submit" class="btn">Shrani stavo</button><span class="fmsg" id="bMsg" role="status"></span></div></form>
   <form id="fBank" class="frm"><h4>Polog ali dvig</h4><div class="fg"><label>Datum<input id="kDate" type="date" value="${todayISO()}" required></label><label>Vrsta<select id="kType">${opt(["polog","dvig"],"polog")}</select></label><label>Znesek €<input id="kAmt" type="number" step="0.01" min="0.01" required placeholder="50"></label></div><div class="frow"><button type="submit" class="btn">Shrani</button><span class="fmsg" id="kMsg" role="status"></span></div>
-  ${BANK.length?`<div class="tbl"><table><tbody>${[...BANK].sort((a,b)=>b.date.localeCompare(a.date)).map(x=>`<tr><td>${esc(x.date)}</td><td>${esc(x.type)}</td><td class="num ${x.type==="polog"?"pos":"neg"}">${x.type==="polog"?"+":"−"}${eur(+x.amount)}</td><td><button type="button" class="lnk" data-delbank="${esc(x._id)}">Izbriši</button></td></tr>`).join("")}</tbody></table></div>`:""}</form></section></details>`;
+  ${BANK.length?`<div class="tbl"><table><tbody>${[...BANK].sort((a,b)=>b.date.localeCompare(a.date)).map(x=>`<tr><td>${esc(x.date)}</td><td>${esc(x.type)}</td><td class="num ${x.type==="polog"||(x.type==="popravek"&&+x.amount>=0)?"pos":"neg"}">${x.type==="popravek"?sgnEur(+x.amount):(x.type==="polog"?"+":"−")+eur(+x.amount)}</td><td><button type="button" class="lnk" data-delbank="${esc(x._id)}">Izbriši</button></td></tr>`).join("")}</tbody></table></div>`:""}</form><form id="fAdj" class="frm"><h4>Popravi stanje</h4><p class="note" style="margin:0">Vpiši dejansko stanje na bet365. Razlika se shrani kot popravek, da se izračunano stanje ujema.</p><div class="fg"><label>Dejansko stanje €<input id="aAmt" type="number" step="0.01" required placeholder="${CURBAL.toFixed(2)}"></label></div><div class="frow"><button type="submit" class="btn">Popravi</button><span class="fmsg" id="aMsg" role="status"></span></div></form></section></details>`;
   if(window.EDGE_PWA&&window.EDGE_CANWRITE)h+=`<div class="note"><button type="button" class="lnk" onclick="EDGE_FORGETTOKEN()">Odstrani GitHub ključ s tega telefona</button> · <button type="button" class="lnk" onclick="EDGE_LOCK()">Zakleni</button></div>`;
   // bets by day
   if(!MYB.length)h+=`<div class="empty">${"Še ni vnesenih stav. Dodaj prvo zgoraj ali mi stavo napiši v klepet."}</div>`;
@@ -1090,6 +1099,10 @@ $("#out").addEventListener("submit",async e=>{
       $("#pw1").value="";$("#pw2").value="";m.textContent="Geslo je nastavljeno. Podatki se šifrirajo ob naslednji posodobitvi.";
     }catch(err){m.textContent="Ni uspelo: "+(err&&err.message||"napaka")+"."}
     return}
+  if(f.id==="fAdj"){e.preventDefault();if(!DBW)return;const m=$("#aMsg"),v=+$("#aAmt").value,df=+(v-CURBAL).toFixed(2);
+    if(Math.abs(df)<0.01){m.textContent="Stanje se že ujema.";return}m.textContent="Shranjujem…";
+    try{await DBW.collection("bank").add({date:todayISO(),type:"popravek",amount:df,created:Date.now()});needR=false;render()}catch(err){m.textContent="Ni shranjeno: "+(err&&err.message||"napaka")+"."}
+    return}
   if(f.id!=="fBet"&&f.id!=="fBank")return;e.preventDefault();if(!DBW)return;
   const msg=$(f.id==="fBet"?"#bMsg":"#kMsg");const btn=f.querySelector("button[type=submit]");btn.disabled=true;msg.textContent="Shranjujem…";
   try{
@@ -1166,7 +1179,6 @@ let timer=setTimeout(()=>{if(!M.length)$("#upd").textContent="Podatkov še ni mo
 })();
 })();
 </script>
-
 
 <script>if("serviceWorker" in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));</script>
 </body></html>
