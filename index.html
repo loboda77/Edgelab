@@ -792,7 +792,7 @@ function renderRazlike(){
   return h+"</section>";
 }
 let PICKS=[],PW=null;
-let CURBAL=0,VAULT=null,FORMOPEN=false,DBW=null,MYB=[],BANK=[],MYLOADED=false,MYERR=null,needR=false;
+let CURBAL=0,CURPROF=0,VAULT=null,FORMOPEN=false,DBW=null,MYB=[],BANK=[],MYLOADED=false,MYERR=null,needR=false;
 const eur=v=>(v<0?"−":"")+Math.abs(v).toFixed(2).replace(".",",")+"\u00a0€";
 const sgnEur=v=>(v>0?"+":"")+eur(v);
 const KINDS=["posamična","dvojna","trojna","bet builder","sistem"];
@@ -850,17 +850,20 @@ function renderMoje(){
   if(!DBW)return '<div class="empty">Podatkovna baza ni dostopna v tem pogledu.</div>';
   if(MYERR&&!MYLOADED)return `<div class="empty">Tvojih stav ni mogoče prebrati (${esc(MYERR)}). Odpri aplikacijo kot lastnik.</div>`;
   const done=MYB.filter(b=>betRet(b)!=null),open=MYB.filter(b=>betRet(b)==null);
-  const prof=done.reduce((a,b)=>a+betRet(b)-b.stake,0),stk=done.reduce((a,b)=>a+ +b.stake,0);
+  const pAdj=BANK.filter(x=>x.type==="popdob").reduce((a,x)=>a+ +x.amount,0);
+  const betProf=done.reduce((a,b)=>a+betRet(b)-b.stake,0),prof=betProf+pAdj,stk=done.reduce((a,b)=>a+ +b.stake,0);
   const dep=BANK.filter(x=>x.type==="polog").reduce((a,x)=>a+ +x.amount,0),wd=BANK.filter(x=>x.type==="dvig").reduce((a,x)=>a+ +x.amount,0);
   const openStk=open.reduce((a,b)=>a+ +b.stake,0);
   const adj=BANK.filter(x=>x.type==="popravek").reduce((a,x)=>a+ +x.amount,0);
-  const bal=dep-wd+adj+prof-openStk;CURBAL=bal;
+  const bal=dep-wd+adj+betProf-openStk;CURBAL=bal;CURPROF=prof;
   const won=done.filter(b=>b.status==="dobljena").length,lost=done.filter(b=>b.status==="izgubljena").length,openPay=open.reduce((a,b)=>a+betPay(b),0);
   let h=`<section class="hero-stavi"><h2>Uspešnost</h2><p>Tvoje stave na bet365, pologi in dvigi. Dobiček se šteje na dan stave (datum, ki ga vpišeš), tudi če jo označiš šele naslednji dan.</p></section>`;
   h+=`<div class="sumgrid"><div><span>Stanje na računu (izračunano)</span><b>${eur(bal)}</b></div><div><span>Dobiček skupaj</span><b class="${prof>=0?"pos":"neg"}">${sgnEur(prof)}</b></div><div><span>ROI</span><b class="${prof>=0?"pos":"neg"}">${stk?(prof>=0?"+":"")+(100*prof/stk).toFixed(1)+" %":"–"}</b></div><div><span>Zadetost</span><b>${won+lost?Math.round(100*won/(won+lost))+" %":"–"}</b><small class="note">${won} zadetih · ${lost} nezadetih</small></div><div><span>Pologi / dvigi</span><b>${eur(dep)} / ${eur(wd)}</b></div><div><span>Odprte stave</span><b>${open.length} · ${eur(openStk)}</b>${open.length?`<small class="note">možno izplačilo ${eur(openPay)}</small>`:""}</div></div>`;
   // daily P/L
   const byDay={};done.forEach(b=>{const d=b.placed||b.settled;(byDay[d]=byDay[d]||{p:0,n:0,w:0});byDay[d].p+=betRet(b)-b.stake;byDay[d].n++;if(b.status==="dobljena")byDay[d].w++});
+  BANK.filter(x=>x.type==="popdob").forEach(x=>{const d=x.date;(byDay[d]=byDay[d]||{p:0,n:0,w:0});byDay[d].p+= +x.amount});
   h+=plCal(byDay);
+  if(window.EDGE_PWA&&window.EDGE_CANWRITE)h+=`<details class="addf"><summary>Popravi stanje ali dobiček</summary><section class="forms"><form id="fAdj" class="frm"><h4>Stanje na računu</h4><p class="note" style="margin:0">Vpiši dejansko stanje na bet365. Dobiček se ne spremeni.</p><div class="fg"><label>Dejansko stanje €<input id="aAmt" type="number" step="0.01" required placeholder="${CURBAL.toFixed(2)}"></label></div><div class="frow"><button type="submit" class="btn">Popravi</button><span class="fmsg" id="aMsg" role="status"></span></div></form><form id="fProf" class="frm"><h4>Dobiček skupaj</h4><p class="note" style="margin:0">Vpiši pravilen skupni dobiček. Razlika se prišteje današnjemu dnevu v koledarčku. Stanje na računu se ne spremeni.</p><div class="fg"><label>Dejanski dobiček €<input id="pAmt" type="number" step="0.01" required placeholder="${CURPROF.toFixed(2)}"></label></div><div class="frow"><button type="submit" class="btn">Popravi</button><span class="fmsg" id="pfMsg" role="status"></span></div></form></section></details>`;
   // breakdowns
   if(done.length){
     const grp=(f)=>{const g={};done.forEach(b=>{const k=f(b)||"–";(g[k]=g[k]||{n:0,w:0,s:0,p:0});g[k].n++;g[k].s+= +b.stake;g[k].p+=betRet(b)-b.stake;if(b.status==="dobljena")g[k].w++});return Object.entries(g).sort((a,b)=>b[1].n-a[1].n)};
@@ -886,7 +889,7 @@ function renderMoje(){
     <label class="chk" id="bLiveL"><input id="bLive" type="checkbox"> Stava v živo</label>
     <div class="frow"><button type="submit" class="btn">Shrani stavo</button><span class="fmsg" id="bMsg" role="status"></span></div></form>
   <form id="fBank" class="frm"><h4>Polog ali dvig</h4><div class="fg"><label>Datum<input id="kDate" type="date" value="${todayISO()}" required></label><label>Vrsta<select id="kType">${opt(["polog","dvig"],"polog")}</select></label><label>Znesek €<input id="kAmt" type="number" step="0.01" min="0.01" required placeholder="50"></label></div><div class="frow"><button type="submit" class="btn">Shrani</button><span class="fmsg" id="kMsg" role="status"></span></div>
-  ${BANK.length?`<div class="tbl"><table><tbody>${[...BANK].sort((a,b)=>b.date.localeCompare(a.date)).map(x=>`<tr><td>${esc(x.date)}</td><td>${esc(x.type)}</td><td class="num ${x.type==="polog"||(x.type==="popravek"&&+x.amount>=0)?"pos":"neg"}">${x.type==="popravek"?sgnEur(+x.amount):(x.type==="polog"?"+":"−")+eur(+x.amount)}</td><td><button type="button" class="lnk" data-delbank="${esc(x._id)}">Izbriši</button></td></tr>`).join("")}</tbody></table></div>`:""}</form><form id="fAdj" class="frm"><h4>Popravi stanje</h4><p class="note" style="margin:0">Vpiši dejansko stanje na bet365. Razlika se shrani kot popravek, da se izračunano stanje ujema.</p><div class="fg"><label>Dejansko stanje €<input id="aAmt" type="number" step="0.01" required placeholder="${CURBAL.toFixed(2)}"></label></div><div class="frow"><button type="submit" class="btn">Popravi</button><span class="fmsg" id="aMsg" role="status"></span></div></form></section></details>`;
+  ${BANK.length?`<div class="tbl"><table><tbody>${[...BANK].sort((a,b)=>b.date.localeCompare(a.date)).map(x=>`<tr><td>${esc(x.date)}</td><td>${esc({popravek:"popravek stanja",popdob:"popravek dobička"}[x.type]||x.type)}</td><td class="num ${x.type==="polog"||((x.type==="popravek"||x.type==="popdob")&&+x.amount>=0)?"pos":"neg"}">${(x.type==="popravek"||x.type==="popdob")?sgnEur(+x.amount):(x.type==="polog"?"+":"−")+eur(+x.amount)}</td><td><button type="button" class="lnk" data-delbank="${esc(x._id)}">Izbriši</button></td></tr>`).join("")}</tbody></table></div>`:""}</form></section></details>`;
   if(window.EDGE_PWA&&window.EDGE_CANWRITE)h+=`<div class="note"><button type="button" class="lnk" onclick="EDGE_FORGETTOKEN()">Odstrani GitHub ključ s tega telefona</button> · <button type="button" class="lnk" onclick="EDGE_LOCK()">Zakleni</button></div>`;
   // bets by day
   if(!MYB.length)h+=`<div class="empty">${"Še ni vnesenih stav. Dodaj prvo zgoraj ali mi stavo napiši v klepet."}</div>`;
@@ -1098,6 +1101,10 @@ $("#out").addEventListener("submit",async e=>{
       await DBW.doc("vault/keys").set({pub:{kty:pub.kty,crv:pub.crv,x:pub.x,y:pub.y},encPriv:b64(enc),salt:b64(salt),iv:b64(iv),iter,created:Date.now()});
       $("#pw1").value="";$("#pw2").value="";m.textContent="Geslo je nastavljeno. Podatki se šifrirajo ob naslednji posodobitvi.";
     }catch(err){m.textContent="Ni uspelo: "+(err&&err.message||"napaka")+"."}
+    return}
+  if(f.id==="fProf"){e.preventDefault();if(!DBW)return;const m=$("#pfMsg"),v=+$("#pAmt").value,df=+(v-CURPROF).toFixed(2);
+    if(Math.abs(df)<0.01){m.textContent="Dobiček se že ujema.";return}m.textContent="Shranjujem…";
+    try{await DBW.collection("bank").add({date:todayISO(),type:"popdob",amount:df,created:Date.now()});needR=false;render()}catch(err){m.textContent="Ni shranjeno: "+(err&&err.message||"napaka")+"."}
     return}
   if(f.id==="fAdj"){e.preventDefault();if(!DBW)return;const m=$("#aMsg"),v=+$("#aAmt").value,df=+(v-CURBAL).toFixed(2);
     if(Math.abs(df)<0.01){m.textContent="Stanje se že ujema.";return}m.textContent="Shranjujem…";
